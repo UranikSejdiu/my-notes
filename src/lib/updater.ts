@@ -35,7 +35,7 @@ interface GitHubRelease {
   prerelease: boolean;
 }
 
-const REPO = "UranikSejdiu/Personal-Hub";
+const REPO = "UranikSejdiu/my-notes";
 const APP_ID = "com.uranik.notes";
 const TAG_PREFIX = "notes-v";
 const APK_PREFIX = "Notes";
