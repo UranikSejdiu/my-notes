@@ -17,7 +17,8 @@ The checked-in patches are applied by `postinstall`:
   API in `no-internal-modules`. This avoids converting patterns to regular expressions.
 - Draggable FlatList: schedule resets without the removed `InteractionManager` API.
 - Enriched HTML: preserve the Android checkbox hit area, gesture ownership,
-  drag cancellation and selection collapse behavior.
+  drag cancellation and selection collapse behavior. The Android library inherits the
+  host build plugins and skips its upstream source-formatting tasks.
 
 `npm run validate` checks the lint compatibility paths and file discovery along
 with app regressions. `npm run bundle:check`, Expo Doctor and a native Android
