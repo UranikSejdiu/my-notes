@@ -6,7 +6,7 @@ Keep native packages aligned with `expo/bundledNativeModules.json` when upgradin
 Security overrides in `package.json`:
 
 - DOMPurify 3.4.17 replaces the editor's pinned vulnerable sanitizer.
-- Glob 14.0.3 fixes cancelled filesystem traversal and uses the fixed matcher.
+- Glob 14.0.7 includes fixes for ignore-pattern expansion and cancelled filesystem traversal and uses the fixed matcher.
 - Minimatch 11.0.3 replaces vulnerable copies in Expo and lint tooling.
 
 The checked-in patches are applied by `postinstall`:
