@@ -27,13 +27,13 @@ export function NoteActions({ isPinned, isArchived, canDelete, disabled = false,
       {!isArchived && <Pressable
         onPress={onTogglePin}
         disabled={disabled}
-        className={`h-12 w-12 items-center justify-center rounded-full p-2 active:opacity-70 disabled:opacity-50 ${isPinned ? "bg-secondary-container" : "active:bg-surface-container-high"}`}
+        className={`h-12 w-12 items-center justify-center rounded-full p-2 active:opacity-70 disabled:opacity-50 ${isPinned ? "bg-primary" : "active:bg-surface-container-high"}`}
         accessible
         accessibilityRole="button"
         accessibilityLabel={isPinned ? "Unpin" : "Pin"}
         accessibilityState={{ selected: isPinned, disabled }}
       >
-        <Pin size={20} color={isPinned ? colors.onSecondaryContainer : colors.foreground} />
+        <Pin size={20} color={isPinned ? colors.primaryForeground : colors.foreground} />
       </Pressable>}
       {canDelete ? (
         <>

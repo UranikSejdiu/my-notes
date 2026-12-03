@@ -1,7 +1,7 @@
 import { Pressable, View } from "react-native";
 import { Text } from "./ui/Typography";
 
-type PreferenceValue = "light" | "dark" | "grid" | "list";
+type PreferenceValue = "system" | "light" | "dark" | "grid" | "list";
 
 export function PreferenceChoices<T extends PreferenceValue>({ label, options, value, disabled, onChange }: {
   label: string; options: readonly { value: T; label: string }[]; value: T; disabled: boolean; onChange: (value: T) => void;

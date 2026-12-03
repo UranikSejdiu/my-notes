@@ -417,8 +417,9 @@ export default function NotesListScreen({ archived = false }: { archived?: boole
           onChange={patch => { void changeDisplay(patch); }} />
       </FormDialog>
 
+      {/* Dim the notes so the two choices don't sit on top of cards. */}
       {!archived && !keyboardVisible && chooserVisible && <Pressable
-        onPress={closeChooser} accessible={false} style={StyleSheet.absoluteFill} />}
+        onPress={closeChooser} accessible={false} style={StyleSheet.absoluteFill} className="bg-black/30" />}
 
       {!archived && !keyboardVisible && <View pointerEvents="box-none" className="absolute inset-x-0 bottom-3">
         <NoteTypeChooser

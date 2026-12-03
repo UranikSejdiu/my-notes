@@ -116,6 +116,8 @@ module.exports = async function checkBackupSize(root, { load, notes, db, backup 
   assert.equal(size.backupSizeStatus(50 * MB), 'near', 'Exactly 50 MB still exports');
   assert.equal(size.backupSizeStatus(50 * MB + 1), 'over');
   assert.equal(size.formatMegabytes(1.25 * MB), '1.3 MB');
+  assert.equal(size.formatMegabytes(40 * 1024), '40 KB', 'Small backups are shown in KB, never 0.0 MB');
+  assert.equal(size.formatMegabytes(0), '1 KB');
   assert.equal(size.formatMegabytes(42.4 * MB), '42 MB');
   assert.equal(size.backupSizeMessage(12 * MB).text, 'Estimated backup size: 12 MB of 50 MB.');
   assert.match(size.backupSizeMessage(45 * MB).text, /close to the backup limit/);

@@ -17,7 +17,7 @@ import { backupSizeMessage } from "../lib/backupSize";
 import identity from "../appIdentity.json";
 
 export default function SettingsScreen() {
-  const { theme, setTheme } = useTheme();
+  const { preference, setTheme } = useTheme();
   const colors = useThemeColors();
   const pageMargins = usePageMargins();
   const [busy, setBusy] = useState(false);
@@ -69,7 +69,7 @@ export default function SettingsScreen() {
         </View>
         <View className="gap-3 rounded-[24px] border border-border bg-surface p-4">
           <Text accessibilityRole="header" className="text-base font-semibold text-foreground">Appearance</Text>
-          <PreferenceChoices label="Appearance" value={theme} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]}
+          <PreferenceChoices label="Appearance" value={preference} options={[{ value: "system", label: "System" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }]}
             disabled={busy} onChange={setTheme} />
         </View>
         <View className="gap-3 rounded-[24px] border border-border bg-surface p-4">

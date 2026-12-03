@@ -13,6 +13,8 @@ export function backupSizeStatus(bytes: number): BackupSizeStatus {
 
 export function formatMegabytes(bytes: number): string {
   const megabytes = Math.max(0, bytes) / (1024 * 1024);
+  // "0.0 MB" reads like an empty or broken backup, so small sizes use KB.
+  if (megabytes < 0.1) return `${Math.max(1, Math.ceil(Math.max(0, bytes) / 1024))} KB`;
   return `${megabytes < 10 ? megabytes.toFixed(1) : Math.round(megabytes)} MB`;
 }
 

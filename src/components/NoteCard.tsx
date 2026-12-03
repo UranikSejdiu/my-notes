@@ -25,10 +25,15 @@ export const NoteCard = React.memo(function NoteCard({
   const colors = useThemeColors();
   const compact = layout === "list";
 
-  const previewLines = React.useMemo(() => {
+  // A text note without a title is named by its first line, like a sticky note,
+  // instead of a bold "Untitled" above the real content.
+  const titledByText = !note.title && note.kind !== "checklist";
+  const rawLines = React.useMemo(() => {
     if (!note.content) return [];
-    return getPreviewSegments(note.content, compact ? 1 : 2);
-  }, [compact, note.content]);
+    return getPreviewSegments(note.content, (compact ? 1 : 2) + (titledByText ? 1 : 0));
+  }, [compact, note.content, titledByText]);
+  const firstLine = titledByText ? rawLines[0]?.map(segment => segment.text).join("").trim() : "";
+  const previewLines = firstLine ? rawLines.slice(1) : rawLines.slice(0, compact ? 1 : 2);
 
   const checklistItems = note.kind === "checklist" ? note.items ?? [] : [];
   const isChecklist = note.kind === "checklist";
@@ -38,7 +43,7 @@ export const NoteCard = React.memo(function NoteCard({
   const hiddenCount = (note.checklistPreview?.active ?? activeItems.length) - visibleItems.length;
   const totalCount = note.checklistPreview?.total ?? checklistItems.length;
 
-  const title = note.title || "Untitled";
+  const title = note.title || firstLine || "Untitled";
   const date = formatNoteDate(note.updated_at);
   const attachmentCount = note.attachmentCount ?? 0;
   const attachmentLabel = `${attachmentCount} ${attachmentCount === 1 ? "attachment" : "attachments"}`;
