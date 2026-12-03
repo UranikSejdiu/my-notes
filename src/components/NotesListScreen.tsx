@@ -37,7 +37,7 @@ const styles = StyleSheet.create({
 
 const FILTERS: { kind: NoteKind | undefined; label: string }[] = [
   { kind: undefined, label: "All notes" },
-  { kind: "text", label: "Notes" },
+  { kind: "text", label: "Text" },
   { kind: "checklist", label: "Checklists" },
 ];
 
@@ -267,7 +267,7 @@ export default function NotesListScreen({ archived = false }: { archived?: boole
       data.push({ type: "section", key: "section-pinned", label: "Pinned" });
       appendRows(pinned);
       if (pinned.length < notes.length) {
-        data.push({ type: "section", key: "section-other", label: "Other notes" });
+        data.push({ type: "section", key: "section-other", label: "Others" });
         appendRows(notes.filter(note => !note.is_pinned));
       }
     } else {

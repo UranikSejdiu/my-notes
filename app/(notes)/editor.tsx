@@ -168,6 +168,8 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
   const draft = useMemo(() => draftSession("text", loadTarget.kind === "note" ? loadTarget.id : null, draftKey), [loadTarget, draftKey]);
   const [saveError, setSaveError] = useState("");
   const [draftError, setDraftError] = useState("");
+  // Same check as draft recovery; Save looks disabled until something changes.
+  const [hasChanges, setHasChanges] = useState(false);
   const [draftRetry, setDraftRetry] = useState(0);
   const hadDraft = useRef(false);
   const [currentHtml, setCurrentHtml] = useState("<p></p>");
@@ -439,6 +441,7 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     const bodyChanged = savedSnapshotRef.current !== null && currentHtml !== savedSnapshotRef.current;
     const earlyEdit = contentChangedBeforeSnapshotRef.current && currentHtml !== initialHtml;
     const dirty = resumed.current || fieldsChanged || attachmentsChanged() || bodyChanged || earlyEdit;
+    setHasChanges(dirty);
     if (!dirty && !hadDraft.current) return;
     hadDraft.current = dirty;
     let active = true;
@@ -674,7 +677,7 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
             </Pressable>
             <View className="min-w-0 flex-1 flex-row flex-wrap justify-end gap-1">
               <NoteActions isPinned={isPinned} isArchived={isArchived} canDelete={noteId !== null} disabled={isSaving || isAddingItem}
-                saving={isSaving} onSave={handleSave} onTogglePin={handleTogglePin} onDelete={handleDelete} onToggleArchive={handleToggleArchive} />
+                saving={isSaving} hasChanges={hasChanges} onSave={handleSave} onTogglePin={handleTogglePin} onDelete={handleDelete} onToggleArchive={handleToggleArchive} />
             </View>
           </View>
 

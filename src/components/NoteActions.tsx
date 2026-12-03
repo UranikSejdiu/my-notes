@@ -11,12 +11,14 @@ interface NoteActionsProps {
   disabled?: boolean;
   saving: boolean;
   onSave: () => void;
+  /** False while nothing has changed, so Save looks disabled. */
+  hasChanges?: boolean;
   onTogglePin: () => void;
   onDelete: () => void;
   onToggleArchive: () => void;
 }
 
-export function NoteActions({ isPinned, isArchived, canDelete, disabled = false, saving, onSave, onTogglePin, onDelete, onToggleArchive }: NoteActionsProps) {
+export function NoteActions({ isPinned, isArchived, canDelete, disabled = false, saving, hasChanges = true, onSave, onTogglePin, onDelete, onToggleArchive }: NoteActionsProps) {
   const colors = useThemeColors();
   const { triggerRef, anchor, open, close } = useAnchoredMenu();
 
@@ -54,7 +56,7 @@ export function NoteActions({ isPinned, isArchived, canDelete, disabled = false,
         </>
       ) : null}
       {!isArchived && <Button label={saving ? "Saving…" : "Save"} accessibilityLabel="Save" accessibilityLiveRegion="polite"
-        busy={saving} disabled={disabled} onPress={onSave} />}
+        busy={saving} disabled={disabled || !hasChanges} onPress={onSave} />}
     </>
   );
 }
