@@ -7,7 +7,9 @@ Security overrides in `package.json`:
 
 - DOMPurify 3.4.17 replaces the editor's pinned vulnerable sanitizer.
 - Glob 14.0.7 includes fixes for ignore-pattern expansion and cancelled filesystem traversal and uses the fixed matcher.
-- Minimatch 11.0.3 replaces vulnerable copies in Expo and lint tooling.
+- Minimatch 11.0.9 replaces vulnerable copies in Expo and lint tooling.
+- ws 8.23.0 replaces the Expo CLI copy affected by the pong memory-exhaustion
+  advisory. The lockfile also carries ws 7.5.14 and terser 5.51.4 with the same fixes.
 
 The checked-in patches are applied by `postinstall`:
 
