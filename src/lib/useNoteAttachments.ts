@@ -19,5 +19,5 @@ export function useNoteAttachments() {
   // Comparing at most ten references avoids serializing megabytes on Back.
   const hasChanges = useCallback(() => busyRef.current || valueRef.current.length !== initialRef.current.length
     || valueRef.current.some((row, index) => row !== initialRef.current[index]), []);
-  return { attachments, valueRef, busy, busyRef, setBusy, onChange, initialize, hasChanges, actionRef };
+  return { attachments, valueRef, initialRef, busy, busyRef, setBusy, onChange, initialize, hasChanges, actionRef };
 }

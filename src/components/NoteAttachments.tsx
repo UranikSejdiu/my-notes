@@ -9,6 +9,9 @@ import { getRecordingPermissionsAsync, RecordingPresets, requestRecordingPermiss
 import { toast } from "sonner-native";
 import { serializeAttachments, type NoteAttachment } from "../lib/attachmentData";
 import { readAttachment, materializeAttachment } from "../lib/attachmentFiles";
+import { estimateBackupBytes } from "../lib/backup";
+import { attachmentSizeWarning, pendingAttachmentBytes } from "../lib/backupSize";
+import { prepareImageForAttachment } from "../lib/imageResize";
 import type { useNoteAttachments } from "../lib/useNoteAttachments";
 import { useThemeColors } from "../lib/theme";
 import { Trash2 } from "./AppIcons";
@@ -69,13 +72,24 @@ export function NoteAttachments({ state, readOnly = false, disabled = false }: {
   const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, bitRate: 64000 });
   const [durationMillis, setDurationMillis] = useState(0);
   const endingRef = useRef(false);
-  const { onChange, setBusy, valueRef, busyRef } = state;
+  const { onChange, setBusy, valueRef, busyRef, initialRef } = state;
+
+  // Unsaved media is not in the database yet, so add it to the stored estimate.
+  const warnAboutBackupSize = useCallback(async (previous: readonly NoteAttachment[], next: readonly NoteAttachment[]) => {
+    try {
+      const stored = await estimateBackupBytes();
+      const message = attachmentSizeWarning(stored + pendingAttachmentBytes(previous, initialRef.current), stored + pendingAttachmentBytes(next, initialRef.current));
+      if (message) toast.warning(message, { ...actionErrorOptions, id: "backup-size" });
+    } catch { /* The estimate is advisory; adding the attachment already succeeded. */ }
+  }, [initialRef]);
 
   const append = useCallback((item: NoteAttachment) => {
-    const next = [...valueRef.current, item];
+    const previous = valueRef.current;
+    const next = [...previous, item];
     serializeAttachments(next);
     onChange(next);
-  }, [onChange, valueRef]);
+    void warnAboutBackupSize(previous, next);
+  }, [onChange, valueRef, warnAboutBackupSize]);
 
   const finishRecording = useCallback(async (keep: boolean) => {
     if (endingRef.current) return;
@@ -159,11 +173,14 @@ export function NoteAttachments({ state, readOnly = false, disabled = false }: {
         if (kind === "camera") {
           if (!await ensurePermission("camera")) return;
         }
-        const options: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 0.65 };
+        // Full quality here: the photo is compressed once, after downscaling.
+        const options: ImagePicker.ImagePickerOptions = { mediaTypes: ["images"], quality: 1 };
         const result = kind === "camera" ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
         if (result.canceled) return;
-        const asset = result.assets[0];
-        append(await readAttachment(asset.uri, asset.fileName ?? "Photo.jpg", asset.mimeType ?? "image/jpeg"));
+        const image = await prepareImageForAttachment(result.assets[0]);
+        try {
+          append(await readAttachment(image.uri, image.name, image.mimeType));
+        } finally { image.cleanup(); }
       }
     } catch (error) { report(error); }
     finally {

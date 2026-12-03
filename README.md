@@ -25,10 +25,11 @@ updates, and the developer's GitHub link.
 Settings returns to the originating library view with the back arrow.
 
 Text notes and checklists open in full-screen editors. Save remains explicit;
-leaving with unsaved changes still prompts before discarding. Archived notes
+leaving with unsaved changes offers Save, Discard changes, or Cancel. Archived notes
 remain read-only until restored. The light and dark themes use neutral colors.
 The bottom attachment menu supports images, camera photos, voice recordings,
-and files. Formatting tools show their selected state and provide light haptic
+and files. New photos are downscaled to 2048 px on the long edge and stored as
+JPEG; earlier attachments are kept as they are. Formatting tools show their selected state and provide light haptic
 feedback where supported.
 
 ## Develop and verify
@@ -60,6 +61,11 @@ versions 1–7 are accepted. Tasks requires task tables, normally version 5+.
 Standalone exports include theme and applicable Notes display preferences.
 Legacy vibration preferences are ignored; editor tools provide their own light
 feedback.
+
+A backup file can be at most 50 MB. Settings shows the estimated size of the
+next export and warns above 40 MB; adding an attachment warns when it brings the
+backup close to or over the limit. Remove or replace large attachments to bring
+an oversized backup back under it.
 Older backups leave missing preferences unchanged. Preference write failures
 are reported separately from a committed record import. Permission grants
 must be configured separately for the new package. The standalone Tasks app

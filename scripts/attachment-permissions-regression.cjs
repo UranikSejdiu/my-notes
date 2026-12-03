@@ -10,13 +10,20 @@ module.exports = async function checkAttachmentPermissions(root) {
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
-  function harness(current, requested = current, { failRequest = false, failSettings = false, disabled = false, readOnly = false, pickedUri = null } = {}) {
+  const backupSize = { exports: {} };
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(root, 'src/lib/backupSize.ts'), 'utf8'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { module: backupSize, exports: backupSize.exports, Set, Math });
+  function harness(current, requested = current, { failRequest = false, failSettings = false, disabled = false, readOnly = false, pickedUri = null,
+    pickedImage = null, readResult = null, storedBytes = 0, saved = [] } = {}) {
     const slots = []; let cursor = 0, tree;
-    const calls = { checked: 0, requested: 0, camera: 0, recording: 0, settings: 0, library: 0, file: 0 };
+    const calls = { checked: 0, requested: 0, camera: 0, recording: 0, settings: 0, library: 0, file: 0, prepared: [], read: [] };
     const errors = [];
+    const warnings = [];
     const deletions = [];
-    const state = { attachments: [], valueRef: { current: [] }, actionRef: { current: null }, busyRef: { current: false },
-      setBusy(value) { this.busyRef.current = value; }, onChange() { throw Error('No fixture should attach media'); } };
+    const state = { attachments: [], valueRef: { current: [...saved] }, initialRef: { current: saved }, actionRef: { current: null }, busyRef: { current: false },
+      setBusy(value) { this.busyRef.current = value; },
+      onChange(rows) { if (!readResult) throw Error('No fixture should attach media'); state.valueRef.current = rows; } };
     // The component destructures setBusy, so use a stable closure like the real hook.
     state.setBusy = value => { state.busyRef.current = value; };
     const check = async () => { calls.checked++; return current; };
@@ -32,7 +39,18 @@ module.exports = async function checkAttachmentPermissions(root) {
         constructor(uri) { this.uri = uri; }
         delete() { deletions.push(this.uri); }
       } },
-      '../lib/attachmentFiles': { async readAttachment() { throw Error('Attachment read failed'); } },
+      '../lib/attachmentFiles': { async readAttachment(...args) {
+        calls.read.push(args);
+        if (!readResult) throw Error('Attachment read failed');
+        return readResult;
+      } },
+      '../lib/attachmentData': { serializeAttachments: () => '' },
+      '../lib/imageResize': { async prepareImageForAttachment(asset) {
+        calls.prepared.push(asset);
+        return { uri: 'file:///cache/resized.jpg', name: 'IMG_1.jpg', mimeType: 'image/jpeg', cleanup: () => deletions.push('file:///cache/resized.jpg') };
+      } },
+      '../lib/backup': { estimateBackupBytes: async () => storedBytes },
+      '../lib/backupSize': backupSize.exports,
       react: hooks, 'react/jsx-runtime': { jsx, jsxs: jsx },
       'react-native': { View: 'View', Pressable: 'Pressable', Image: 'Image', Keyboard: { dismiss() {} },
         Linking: { openSettings: async () => { calls.settings++; if (failSettings) throw Error('Settings unavailable'); } } },
@@ -40,10 +58,10 @@ module.exports = async function checkAttachmentPermissions(root) {
         requestRecordingPermissionsAsync: request, setAudioModeAsync: async () => {},
         useAudioRecorder: () => ({ uri: 'file:///cache/voice.m4a', stop: async () => {}, prepareToRecordAsync: async () => {}, record() { calls.recording++; } }) },
       'expo-image-picker': { getCameraPermissionsAsync: check, requestCameraPermissionsAsync: request,
-        launchCameraAsync: async () => { calls.camera++; return { canceled: true }; },
-        launchImageLibraryAsync: async () => { calls.library++; return { canceled: true }; } },
+        launchCameraAsync: async options => { calls.camera++; calls.pickerOptions = options; return pickedImage ? { canceled: false, assets: [pickedImage] } : { canceled: true }; },
+        launchImageLibraryAsync: async options => { calls.library++; calls.pickerOptions = options; return pickedImage ? { canceled: false, assets: [pickedImage] } : { canceled: true }; } },
       'expo-document-picker': { getDocumentAsync: async () => { calls.file++; return pickedUri ? { canceled: false, assets: [{ name: 'example.pdf', uri: pickedUri }] } : { canceled: true }; } },
-      'sonner-native': { toast: { error: message => errors.push(message) } },
+      'sonner-native': { toast: { error: message => errors.push(message), warning: message => warnings.push(message) } },
       '../lib/theme': { useThemeColors: () => ({}) },
       './ui/FormDialog': { FormDialog: 'FormDialog' }, './ConfirmDialog': { ConfirmDialog: 'ConfirmDialog' },
     };
@@ -58,7 +76,7 @@ module.exports = async function checkAttachmentPermissions(root) {
       const form = tree.props.children.find(node => node?.props?.title === 'Recording voice');
       form.props.children.find(node => node?.props?.label === 'Stop & attach').props.onPress();
     };
-    return { state, calls, errors, deletions, stopRecording, render, dialog, errorText, add: kind => state.actionRef.current.add(kind) };
+    return { state, calls, errors, warnings, deletions, stopRecording, render, dialog, errorText, add: kind => state.actionRef.current.add(kind) };
   }
   const granted = { granted: true, canAskAgain: true };
   const denied = { granted: false, canAskAgain: true };
@@ -119,5 +137,43 @@ module.exports = async function checkAttachmentPermissions(root) {
   await new Promise(setImmediate); voice.render();
   assert.equal(voice.errorText(), 'Attachment read failed');
   assert.deepEqual(voice.deletions, ['file:///cache/voice.m4a']);
+  // New photos are downscaled before they are read into the note, once, and the
+  // resized copy is removed from the cache whether or not the read succeeds.
+  const MB = 1024 * 1024;
+  const photo = { uri: 'file:///cache/picked.heic', width: 4032, height: 3024, fileName: 'IMG_1.heic', mimeType: 'image/heic' };
+  const stored = { id: 'new-photo', name: 'IMG_1.jpg', mimeType: 'image/jpeg', kind: 'image', base64: 'a'.repeat(3 * MB) };
+  for (const kind of ['image', 'camera']) {
+    const h = harness(granted, granted, { pickedImage: photo, readResult: stored });
+    await h.add(kind); h.render();
+    assert.equal(h.calls.pickerOptions.quality, 1, 'Pickers do not compress before the resize compresses once');
+    assert.deepEqual(h.calls.prepared, [photo]);
+    assert.deepEqual(h.calls.read, [['file:///cache/resized.jpg', 'IMG_1.jpg', 'image/jpeg']], 'The stored attachment is the resized JPEG');
+    assert.equal(h.state.valueRef.current.length, 1); assert.equal(h.state.valueRef.current[0], stored);
+    assert.deepEqual(h.deletions, ['file:///cache/resized.jpg']);
+    assert.equal(h.state.busyRef.current, false);
+  }
+  const failedRead = harness(granted, granted, { pickedImage: photo });
+  await failedRead.add('image'); failedRead.render();
+  assert.equal(failedRead.errorText(), 'Attachment read failed');
+  assert.deepEqual(failedRead.deletions, ['file:///cache/resized.jpg'], 'A failed read still removes the resized copy');
+  // Adding warns when the backup gets close to, or would pass, the export limit.
+  const settle = () => new Promise(setImmediate);
+  const quiet = harness(granted, granted, { pickedImage: photo, readResult: stored, storedBytes: 20 * MB });
+  await quiet.add('image'); await settle();
+  assert.deepEqual(quiet.warnings, [], 'No warning well below the limit');
+  const near = harness(granted, granted, { pickedImage: photo, readResult: stored, storedBytes: 39 * MB });
+  await near.add('image'); await settle();
+  assert.equal(near.warnings.length, 1);
+  assert.match(near.warnings[0], /close to the 50 MB limit/);
+  const over = harness(granted, granted, { pickedImage: photo, readResult: stored, storedBytes: 48 * MB });
+  await over.add('image'); await settle();
+  assert.equal(over.warnings.length, 1);
+  assert.match(over.warnings[0], /over the 50 MB limit/);
+  assert.equal(over.state.valueRef.current.at(-1), stored, 'The warning does not undo the add');
+  // Media already saved in this note is counted in the stored estimate, not twice.
+  const resaved = harness(granted, granted, { pickedImage: photo, readResult: { ...stored, id: 'second', base64: 'b' } , storedBytes: 45 * MB, saved: [stored] });
+  await resaved.add('image'); await settle();
+  assert.deepEqual(resaved.warnings, [], 'A tiny add to an already-near backup does not repeat the near warning');
+  console.log('Passed attachment downscale and backup size warnings: resized JPEG stored, cache cleanup, near and over-limit warnings.');
   console.log('Passed attachment permissions: contextual grants, denials, blocked prompts, settings recovery, cancellation, errors, and editor locks.');
 };

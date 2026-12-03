@@ -8,17 +8,19 @@ import { validateEnvelope, type BackupEnvelope } from "./notesBackupValidation";
 import { saveBackupFile } from "./saveBackupFile";
 import { repairedSearchText } from "./noteContent";
 import { applyBackupPreferences, readBackupPreferences, validateBackupPreferences, type BackupPreferences } from "./backupPreferences";
+import { BackupTooLargeError, MAX_BACKUP_BYTES } from "./backupSize";
 
 type Row = Record<string, unknown>;
 type Envelope = { meta: { format: string; version: number; appVersion: string; exportedAt: string; platform: string }; tables: Record<string, Row[] | Row | null>; sequences?: Record<string, number>; preferences?: BackupPreferences };
 const TABLES = Object.entries(identity.tables);
 const SAFETY = `${identity.id}-safety-backup.json`;
-const MAX_BYTES = 50 * 1024 * 1024;
+const MAX_BYTES = MAX_BACKUP_BYTES;
 let importing = false;
 
 function object(value: unknown): value is Row { return !!value && typeof value === "object" && !Array.isArray(value); }
 
-function exceedsUtf8Limit(text: string): boolean {
+/** UTF-8 size of `text`, stopping early once it passes `limit`. */
+function utf8Length(text: string, limit = Infinity): number {
   let bytes = 0;
   for (let index = 0; index < text.length; index++) {
     const code = text.charCodeAt(index);
@@ -26,9 +28,16 @@ function exceedsUtf8Limit(text: string): boolean {
     else if (code < 0x800) bytes += 2;
     else if (code >= 0xd800 && code <= 0xdbff && index + 1 < text.length && text.charCodeAt(index + 1) >= 0xdc00 && text.charCodeAt(index + 1) <= 0xdfff) { bytes += 4; index++; }
     else bytes += 3;
-    if (bytes > MAX_BYTES) return true;
+    if (bytes > limit) return bytes;
   }
-  return false;
+  return bytes;
+}
+
+function exceedsUtf8Limit(text: string): boolean { return utf8Length(text, MAX_BYTES) > MAX_BYTES; }
+
+function attachmentChars(tables: Envelope["tables"]): number {
+  const notes = tables.notes;
+  return Array.isArray(notes) ? notes.reduce((sum, row) => sum + (typeof row.attachments === "string" ? row.attachments.length : 0), 0) : 0;
 }
 
 /** Normalize only this app's tables, then use the established Hub validators. */
@@ -86,8 +95,29 @@ async function snapshot(tx: db.DbExecutor) {
   const preferences = await readBackupPreferences();
   const envelope = { meta: { format: identity.backupFormat, version: 2, appVersion: getAppVersion(), exportedAt: new Date().toISOString(), platform: Platform.OS }, tables, sequences, preferences };
   const json = JSON.stringify(envelope);
+  // Explain an oversized export instead of failing with the import validator's message.
+  if (json.length > MAX_BYTES || exceedsUtf8Limit(json)) throw new BackupTooLargeError(utf8Length(json), attachmentChars(tables));
   parseBackup(json);
   return { envelope, json };
+}
+
+/**
+ * Estimated size of the next export without building it. Counts the stored
+ * bytes of every column plus JSON keys and punctuation; attachments, which
+ * dominate large backups, are plain base64 and need no escaping.
+ */
+export async function estimateBackupBytes(): Promise<number> {
+  let total = 2048; // Envelope metadata, ID sequences and preferences.
+  for (const [key, table] of TABLES) {
+    const columns = (await db.query<{ name: string }>(`PRAGMA table_info(${table})`)).map(column => column.name);
+    total += key.length + 4;
+    if (!columns.length) continue;
+    const keys = columns.reduce((sum, column) => sum + column.length + 4, 2);
+    const values = columns.map(column => `COALESCE(LENGTH(CAST("${column}" AS BLOB)), 4) + 2`).join(" + ");
+    const row = await db.get<{ bytes: number | null }>(`SELECT SUM(${values} + ${keys}) AS bytes FROM ${table}`);
+    total += Number(row?.bytes ?? 0);
+  }
+  return total;
 }
 
 export async function buildBackupEnvelope(): Promise<Envelope> {

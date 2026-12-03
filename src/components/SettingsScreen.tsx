@@ -12,7 +12,8 @@ import { UpdateCard } from "./UpdateCard";
 import { useTheme, useThemeColors } from "../lib/theme";
 import { usePageMargins } from "../lib/usePageMargins";
 import { PreferenceChoices } from "./PreferenceChoices";
-import { exportBackupToFile, importBackup, previewBackup, readBackupFile } from "../lib/backup";
+import { estimateBackupBytes, exportBackupToFile, importBackup, previewBackup, readBackupFile } from "../lib/backup";
+import { backupSizeMessage } from "../lib/backupSize";
 import identity from "../appIdentity.json";
 
 export default function SettingsScreen() {
@@ -24,10 +25,15 @@ export default function SettingsScreen() {
   const [pending, setPending] = useState<{ json: string; summary: string } | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [backupSize, setBackupSize] = useState<ReturnType<typeof backupSizeMessage> | null>(null);
+  const refreshBackupSize = useCallback(() => {
+    estimateBackupBytes().then(bytes => setBackupSize(backupSizeMessage(bytes)), () => setBackupSize(null));
+  }, []);
   useFocusEffect(useCallback(() => {
     const listener = BackHandler.addEventListener("hardwareBackPress", () => locked.current);
+    refreshBackupSize();
     return () => listener.remove();
-  }, []));
+  }, [refreshBackupSize]));
 
   const run = async (action: () => Promise<unknown>, message?: string) => {
     if (locked.current) return;
@@ -38,7 +44,7 @@ export default function SettingsScreen() {
       if (result !== null && message) toast.success(message);
     } catch (error) {
       setActionError(error instanceof Error ? error.message : String(error));
-    } finally { locked.current = false; setBusy(false); }
+    } finally { locked.current = false; setBusy(false); refreshBackupSize(); }
   };
   const pick = () => run(async () => {
     const result = await DocumentPicker.getDocumentAsync({ type: "*/*", copyToCacheDirectory: true });
@@ -72,6 +78,10 @@ export default function SettingsScreen() {
             <Button className="min-w-[104px] flex-1" label="Export" disabled={busy} onPress={() => void run(exportBackupToFile, "Backup saved")} />
             <Button className="min-w-[104px] flex-1" label="Import" variant="secondary" disabled={busy} onPress={() => void pick()} />
           </View>
+          {backupSize && <Text accessibilityRole={backupSize.status === "ok" ? undefined : "alert"}
+            className={backupSize.status === "over" ? "text-sm text-destructive" : backupSize.status === "near" ? "text-sm font-medium text-foreground" : "text-sm text-muted-foreground"}>
+            {backupSize.text}
+          </Text>}
           {receipt && <Text accessibilityRole="alert" className="text-sm text-foreground">Imported records: {receipt}.</Text>}
           {actionError && !pending && <Text accessibilityRole="alert" className="text-sm text-destructive">{actionError}</Text>}
         </View>
