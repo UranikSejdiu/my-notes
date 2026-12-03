@@ -14,9 +14,32 @@ export function downscaleSize(width: number | undefined, height: number | undefi
   return width >= height ? { width: max } : { height: max };
 }
 
-export function jpegName(name: string | null | undefined): string {
+/** "Photo 2026-12-03" in local time, for photos whose own name says nothing. */
+export function datedPhotoName(now = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `Photo ${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * The Android photo picker and the camera hand over media IDs ("68") or
+ * random cache names instead of the real file name. Those are replaced with
+ * a dated name; anything a person could recognise is kept.
+ */
+function readableBase(base: string, now: Date): string {
+  const meaningless = !base || /^\d+$/.test(base) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(base);
+  return meaningless ? datedPhotoName(now) : base;
+}
+
+export function jpegName(name: string | null | undefined, now = new Date()): string {
   const base = (name ?? "").replace(/\.[a-zA-Z0-9]{1,8}$/, "").trim();
-  return `${base || "Photo"}.jpg`;
+  return `${readableBase(base, now)}.jpg`;
+}
+
+/** The picked file's name with its own extension, used when the image is stored as picked. */
+export function pickedName(name: string | null | undefined, mimeType: string, now = new Date()): string {
+  const trimmed = (name ?? "").trim();
+  const extension = trimmed.match(/\.([a-zA-Z0-9]{1,8})$/)?.[1] ?? (mimeType.split("/")[1] || "jpg");
+  return `${readableBase(trimmed.replace(/\.[a-zA-Z0-9]{1,8}$/, ""), now)}.${extension}`;
 }
 
 /**
@@ -25,7 +48,8 @@ export function jpegName(name: string | null | undefined): string {
  * as picked, as before. Existing attachments are never touched.
  */
 export async function prepareImageForAttachment(asset: PickedImage): Promise<PreparedImage> {
-  const original: PreparedImage = { uri: asset.uri, name: asset.fileName || "Photo.jpg", mimeType: asset.mimeType || "image/jpeg", cleanup: () => {} };
+  const mimeType = asset.mimeType || "image/jpeg";
+  const original: PreparedImage = { uri: asset.uri, name: pickedName(asset.fileName, mimeType), mimeType, cleanup: () => {} };
   if (original.mimeType === "image/gif") return original;
   const context = ImageManipulator.manipulate(asset.uri);
   const rendered: { release(): void }[] = [];

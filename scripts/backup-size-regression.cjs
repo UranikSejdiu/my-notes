@@ -64,7 +64,15 @@ module.exports = async function checkBackupSize(root, { load, notes, db, backup 
     assert.equal(resize.downscaleSize(2048, 1536), null, 'Images that already fit are not enlarged or resized');
     assert.equal(resize.downscaleSize(undefined, 100), null);
     assert.equal(resize.jpegName('IMG_1.heic'), 'IMG_1.jpg');
-    assert.equal(resize.jpegName(null), 'Photo.jpg');
+    const day = new Date(2026, 11, 3, 14, 2);
+    assert.equal(resize.jpegName(null, day), 'Photo 2026-12-03.jpg');
+    assert.equal(resize.jpegName('68', day), 'Photo 2026-12-03.jpg', 'Photo picker media IDs get a dated name');
+    assert.equal(resize.jpegName('68.jpg', day), 'Photo 2026-12-03.jpg');
+    assert.equal(resize.jpegName('802b0c30-a8ab-44e0-b420-d66258f46bfb.jpeg', day), 'Photo 2026-12-03.jpg', 'Camera cache names get a dated name');
+    assert.equal(resize.jpegName('Receipt 2024', day), 'Receipt 2024.jpg', 'Readable names are kept');
+    assert.equal(resize.pickedName('1000000033.gif', 'image/gif', day), 'Photo 2026-12-03.gif');
+    assert.equal(resize.pickedName(null, 'image/gif', day), 'Photo 2026-12-03.gif');
+    assert.equal(resize.pickedName('party.gif', 'image/gif', day), 'party.gif');
     const prepared = await resize.prepareImageForAttachment({ uri: 'file:///cache/picked.heic', width: 4032, height: 3024, fileName: 'IMG_1.heic', mimeType: 'image/heic' });
     assert.deepEqual(log.manipulated, ['file:///cache/picked.heic']);
     assert.deepEqual(log.resized, [{ width: 2048 }]);
