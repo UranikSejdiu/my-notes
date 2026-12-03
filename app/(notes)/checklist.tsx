@@ -1,7 +1,7 @@
 import { draftSession } from "../../src/lib/noteDrafts";
 import { Text, TextInput } from "../../src/components/ui/Typography";
 import { forwardRef, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { Keyboard, Pressable, View, type TextInputInstance as TextInputType } from "react-native";
+import { ActivityIndicator, Keyboard, Pressable, View, type TextInputInstance as TextInputType } from "react-native";
 import { KeyboardAwareScrollView, KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
 import { ScrollView as GestureScrollView } from "react-native-gesture-handler";
 import Animated from "react-native-reanimated";
@@ -295,8 +295,8 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     }
   }, [allowRemoval, router, draft]);
 
-  const persistNote = useCallback(async (archived?: boolean) => {
-    if (isArchived || operationRef.current !== "idle" || loading || loadFailed || attachmentsBusyRef.current) return;
+  const persistNote = useCallback(async (archived?: boolean, leave?: () => void): Promise<boolean> => {
+    if (isArchived || operationRef.current !== "idle" || loading || loadFailed || attachmentsBusyRef.current) return false;
     operationRef.current = "saving";
     setIsSaving(true);
     const savedItems = itemsRef.current;
@@ -316,9 +316,13 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
       allowRemoval();
 
       toast.success(archived === undefined ? "Saved successfully" : archived ? "Note archived" : "Note restored to Notes");
-      router.back();
+      // Leaving from the unsaved-changes dialog replays the navigation the user started.
+      if (leave) leave();
+      else router.back();
+      return true;
     } catch {
       setSaveError(archived === undefined ? "Could not save your changes. Tap Save to retry." : "Could not archive this note. Try Archive again.");
+      return false;
     } finally {
       operationRef.current = "idle";
       setIsSaving(false);
@@ -326,6 +330,13 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
   }, [allowRemoval, isArchived, loading, loadFailed, noteId, router, attachmentsRef, attachmentsBusyRef, attachmentsChanged, draft]);
 
   const handleSave = useCallback(() => persistNote(), [persistNote]);
+  // Save from the leave dialog. A failed save keeps the user here with the error and the draft.
+  const handleConfirmSave = useCallback(async () => {
+    const pending = pendingRemoveActionRef.current ?? undefined;
+    await persistNote(undefined, pending);
+    pendingRemoveActionRef.current = null;
+    setConfirmState(null);
+  }, [persistNote]);
   const handleToggleArchive = useCallback(async () => {
     if (!isArchived) return persistNote(true);
     if (!noteId || operationRef.current !== "idle" || loading || loadFailed) return;
@@ -398,7 +409,7 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
   if (loading) {
     return (
       <View className="flex-1 items-center justify-center bg-background">
-        <Text className="text-sm text-muted-foreground">Loading…</Text>
+        <ActivityIndicator color={colors.primary} accessibilityLabel="Loading note" />
       </View>
     );
   }
@@ -500,7 +511,7 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
         <View className="flex-1 flex-col bg-background" style={pageMargins}>
           <View className="flex-row items-center justify-between pb-1 pt-2">
             <Pressable onPress={handleBack} disabled={isBusy} className="h-12 w-12 items-center justify-center rounded-full bg-secondary-container active:opacity-70 disabled:opacity-50"
-              accessibilityRole="button" accessibilityLabel="Notes" accessibilityState={{ disabled: isBusy }}>
+              accessibilityRole="button" accessibilityLabel="Back to notes" accessibilityState={{ disabled: isBusy }}>
               <ArrowLeft size={20} color={colors.foreground} />
             </Pressable>
             <View className="min-w-0 flex-1 flex-row flex-wrap justify-end gap-1">
@@ -564,18 +575,18 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
 
       <ConfirmDialog
         visible={confirmState !== null}
-        title={confirmState?.kind === "delete" ? "Delete note" : "Discard changes?"}
-        message={confirmState?.kind === "delete" ? "Delete this note?" : "You have unsaved changes. Leave anyway?"}
-        confirmLabel={
-          confirmState?.kind === "delete" ? "Delete" : confirmState?.kind === "discard" ? "Discard changes" : "Confirm"
-        }
+        title={confirmState?.kind === "delete" ? "Delete note" : "Save changes?"}
+        message={confirmState?.kind === "delete" ? "Delete this note?" : "You have unsaved changes. Save them before leaving?"}
+        confirmLabel={confirmState?.kind === "delete" ? "Delete" : "Save"}
         cancelLabel="Cancel"
         destructive={confirmState?.kind === "delete"}
+        secondaryLabel={confirmState?.kind === "discard" ? "Discard changes" : undefined}
+        onSecondary={confirmState?.kind === "discard" ? handleConfirmDiscard : undefined}
         onClose={() => {
           pendingRemoveActionRef.current = null;
           setConfirmState(null);
         }}
-        onConfirm={confirmState?.kind === "delete" ? handleConfirmDelete : handleConfirmDiscard}
+        onConfirm={confirmState?.kind === "delete" ? handleConfirmDelete : handleConfirmSave}
       />
     </>
   );

@@ -2,7 +2,7 @@ import { draftSession } from "../../src/lib/noteDrafts";
 import { usePageMargins } from "../../src/lib/usePageMargins";
 import { Text, TextInput } from "../../src/components/ui/Typography";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { View, Pressable, ScrollView, Keyboard, Platform } from "react-native";
+import { ActivityIndicator, View, Pressable, ScrollView, Keyboard, Platform } from "react-native";
 import { KeyboardAwareScrollView, KeyboardAvoidingView, useKeyboardState, type KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -493,10 +493,10 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     }
   }, [allowRemoval, router, draft]);
 
-  const persistNote = useCallback(async (archived?: boolean) => {
-    if (isArchived || mutationInFlightRef.current || isAddingItem || loading || loadFailed || attachmentsBusyRef.current) return;
+  const persistNote = useCallback(async (archived?: boolean, leave?: () => void): Promise<boolean> => {
+    if (isArchived || mutationInFlightRef.current || isAddingItem || loading || loadFailed || attachmentsBusyRef.current) return false;
     const editor = editorRef.current;
-    if (!editor) return;
+    if (!editor) return false;
     mutationInFlightRef.current = true;
     setIsSaving(true);
     const savedTitle = titleRef.current;
@@ -519,9 +519,13 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
       allowRemoval();
 
       toast.success(archived === undefined ? "Saved successfully" : archived ? "Note archived" : "Note restored to Notes");
-      router.back();
+      // Leaving from the unsaved-changes dialog replays the navigation the user started.
+      if (leave) leave();
+      else router.back();
+      return true;
     } catch {
       setSaveError(archived === undefined ? "Could not save your changes. Tap Save to retry." : "Could not archive this note. Try Archive again.");
+      return false;
     } finally {
       mutationInFlightRef.current = false;
       setIsSaving(false);
@@ -529,6 +533,13 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
   }, [allowRemoval, isArchived, isAddingItem, loading, loadFailed, noteId, router, attachmentsRef, attachmentsBusyRef, attachmentsChanged, draft]);
 
   const handleSave = useCallback(() => persistNote(), [persistNote]);
+  // Save from the leave dialog. A failed save keeps the user here with the error and the draft.
+  const handleConfirmSave = useCallback(async () => {
+    const pending = pendingRemoveActionRef.current ?? undefined;
+    await persistNote(undefined, pending);
+    pendingRemoveActionRef.current = null;
+    setConfirmState(null);
+  }, [persistNote]);
   const handleToggleArchive = useCallback(async () => {
     if (!isArchived) return persistNote(true);
     if (!noteId || mutationInFlightRef.current || loading || loadFailed) return;
@@ -630,7 +641,7 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
   if (loading) {
     return (
       <View className="flex-1 items-center justify-center bg-background">
-        <Text className="text-sm text-muted-foreground">Loading…</Text>
+        <ActivityIndicator color={colors.primary} accessibilityLabel="Loading note" />
       </View>
     );
   }
@@ -658,7 +669,7 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
           {/* Fixed header */}
           <View className="flex-row items-center justify-between pb-1 pt-2">
             <Pressable onPress={handleBack} disabled={isSaving || isAddingItem} className="h-12 w-12 items-center justify-center rounded-full bg-secondary-container active:opacity-70 disabled:opacity-50"
-              accessibilityRole="button" accessibilityLabel="Notes" accessibilityState={{ disabled: isSaving || isAddingItem }}>
+              accessibilityRole="button" accessibilityLabel="Back to notes" accessibilityState={{ disabled: isSaving || isAddingItem }}>
               <ArrowLeft size={20} color={colors.foreground} />
             </Pressable>
             <View className="min-w-0 flex-1 flex-row flex-wrap justify-end gap-1">
@@ -769,34 +780,18 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
 
       <ConfirmDialog
         visible={confirmState !== null}
-        title={
-          confirmState?.kind === "delete"
-            ? "Delete note"
-            : confirmState?.kind === "discard"
-              ? "Discard changes?"
-              : ""
-        }
-        message={
-          confirmState?.kind === "delete"
-            ? "Delete this note?"
-            : confirmState?.kind === "discard"
-              ? "You have unsaved changes. Leave anyway?"
-              : ""
-        }
-        confirmLabel={
-          confirmState?.kind === "delete"
-            ? "Delete"
-            : confirmState?.kind === "discard"
-              ? "Discard changes"
-              : "Confirm"
-        }
+        title={confirmState?.kind === "delete" ? "Delete note" : "Save changes?"}
+        message={confirmState?.kind === "delete" ? "Delete this note?" : "You have unsaved changes. Save them before leaving?"}
+        confirmLabel={confirmState?.kind === "delete" ? "Delete" : "Save"}
         cancelLabel="Cancel"
         destructive={confirmState?.kind === "delete"}
+        secondaryLabel={confirmState?.kind === "discard" ? "Discard changes" : undefined}
+        onSecondary={confirmState?.kind === "discard" ? handleConfirmDiscard : undefined}
         onClose={() => {
           pendingRemoveActionRef.current = null;
           setConfirmState(null);
         }}
-        onConfirm={confirmState?.kind === "delete" ? handleConfirmDelete : handleConfirmDiscard}
+        onConfirm={confirmState?.kind === "delete" ? handleConfirmDelete : handleConfirmSave}
       />
     </>
   );

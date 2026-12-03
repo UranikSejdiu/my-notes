@@ -237,6 +237,8 @@ const plain = value => JSON.parse(JSON.stringify(value));
       await require('./attachment-permissions-regression.cjs')(root);
     const notes = load(path.join(root, 'src/lib/notes.ts'));
     await require('./attachments-regression.cjs')(notes, db, backup);
+    await require('./backup-size-regression.cjs')(root, { load, notes, db, backup });
+    await require('./leave-dialog-regression.cjs')(root);
     const { draftSession, listDrafts } = load(path.join(root, 'src/lib/noteDrafts.ts'));
     const media = [{ id: 'draft-file', name: 'hello.txt', mimeType: 'text/plain', kind: 'file', base64: 'aGk=' }];
     for (const kind of ['text', 'checklist']) {

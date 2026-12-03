@@ -16,6 +16,10 @@ interface ConfirmDialogProps {
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  /** Optional third action shown between Cancel and the primary action. */
+  secondaryLabel?: string;
+  secondaryDestructive?: boolean;
+  onSecondary?: () => void | Promise<void>;
   onClose: () => void;
   onConfirm: () => void | Promise<void>;
 }
@@ -28,13 +32,16 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   destructive = false,
+  secondaryLabel,
+  secondaryDestructive = false,
+  onSecondary,
   onClose,
   onConfirm,
 }: ConfirmDialogProps) {
   const themeVariables = useThemeVariables();
   const insets = useSafeAreaInsets();
   const { marginLeft, marginRight } = usePageMargins();
-  const [isConfirming, setIsConfirming] = useState(false);
+  const [isConfirming, setIsConfirming] = useState<"primary" | "secondary" | false>(false);
   const [confirmError, setConfirmError] = useState("");
   if (!visible && confirmError) setConfirmError("");
   const confirmingRef = useRef(false);
@@ -46,13 +53,13 @@ export function ConfirmDialog({
   const resolvedConfirmLabel = confirmLabel ?? "Confirm";
   const resolvedCancelLabel = cancelLabel ?? "Cancel";
 
-  const handleConfirm = async () => {
-    if (confirmingRef.current) return;
+  const handleConfirm = async (which: "primary" | "secondary" = "primary") => {
+    const action = which === "secondary" ? onSecondary : onConfirm;
+    if (confirmingRef.current || !action) return;
     confirmingRef.current = true;
-    setIsConfirming(true);
+    setIsConfirming(which);
     try {
-
-      await onConfirm();
+      await action();
       setConfirmError("");
     } catch {
       setConfirmError("The action failed. Try again.");
@@ -91,9 +98,11 @@ export function ConfirmDialog({
             {(error || confirmError) && <Text accessibilityRole="alert" accessibilityLiveRegion="polite" className="mt-2 text-sm text-destructive">{error || confirmError}</Text>}
 
             <View className="mt-5 flex-row flex-wrap items-center justify-end gap-2">
-              <Button className="max-w-full shrink" label={resolvedCancelLabel} variant="text" disabled={isConfirming} onPress={handleClose} />
+              <Button className="max-w-full shrink" label={resolvedCancelLabel} variant="text" disabled={isConfirming !== false} onPress={handleClose} />
+              {secondaryLabel && onSecondary && <Button className="max-w-full shrink" label={secondaryLabel} variant={secondaryDestructive ? "destructive" : "secondary"}
+                busy={isConfirming === "secondary"} disabled={isConfirming === "primary"} onPress={() => void handleConfirm("secondary")} />}
               <Button className="max-w-full shrink" label={resolvedConfirmLabel} variant={destructive ? "destructive" : "primary"}
-                busy={isConfirming} onPress={() => void handleConfirm()} />
+                busy={isConfirming === "primary"} disabled={isConfirming === "secondary"} onPress={() => void handleConfirm()} />
             </View>
           </ScrollView>
         </Pressable>
