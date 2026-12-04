@@ -9,6 +9,7 @@ import { Text } from "./ui/Typography";
 import { Button } from "./ui/Button";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { UpdateCard } from "./UpdateCard";
+import { useNavigationBarSpace } from "../lib/navigationBarSpace";
 import { useTheme, useThemeColors } from "../lib/theme";
 import { usePageMargins } from "../lib/usePageMargins";
 import { PreferenceChoices } from "./PreferenceChoices";
@@ -19,6 +20,7 @@ import identity from "../appIdentity.json";
 export default function SettingsScreen() {
   const { preference, setTheme } = useTheme();
   const colors = useThemeColors();
+  const navigationSpace = useNavigationBarSpace();
   const pageMargins = usePageMargins();
   const [busy, setBusy] = useState(false);
   const locked = useRef(false);
@@ -62,7 +64,7 @@ export default function SettingsScreen() {
   });
 
   return <>
-    <ScrollView className="flex-1 bg-background" contentContainerStyle={{ paddingBottom: 32 }}>
+    <ScrollView className="flex-1 bg-background" contentContainerStyle={{ paddingBottom: navigationSpace }}>
       <View className="gap-4 pt-4" style={pageMargins}>
         <View className="min-h-[48px] flex-row items-center gap-2">
           <Text accessibilityRole="header" className="min-w-0 flex-1 text-2xl font-semibold text-foreground">Settings</Text>

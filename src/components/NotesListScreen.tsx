@@ -25,6 +25,7 @@ import { NoteTypeChooser } from "./NoteTypeChooser";
 import { NotesDisplayOptions } from "./NotesDisplayOptions";
 import { FormDialog } from "./ui/FormDialog";
 import { Button, IconButton } from "./ui/Button";
+import { useNavigationBarSpace } from "../lib/navigationBarSpace";
 import { useThemeColors } from "../lib/theme";
 import { usePageMargins } from "../lib/usePageMargins";
 import type { NoteKind } from "../types/notes";
@@ -48,6 +49,12 @@ type NotesListRow =
 export default function NotesListScreen({ archived = false }: { archived?: boolean }) {
   const router = useRouter();
   const colors = useThemeColors();
+  const navigationSpace = useNavigationBarSpace();
+  // The + button (56) floats above the bar, so the list also leaves room for it.
+  const listContentStyle = useMemo(
+    () => [styles.listContent, { paddingBottom: navigationSpace + (archived ? 0 : 68) }],
+    [archived, navigationSpace],
+  );
   const { width, fontScale } = useWindowDimensions();
   const pageMargins = usePageMargins();
   const [drafts, setDrafts] = useState<DraftSummary[]>([]);
@@ -404,7 +411,7 @@ export default function NotesListScreen({ archived = false }: { archived?: boole
             <Button label="Retry" variant="secondary" onPress={() => { void load(searchRef.current, sortRef.current, true); }} />
           ) : undefined}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={[styles.listContent, { paddingBottom: archived ? 16 : 76 }]}
+          contentContainerStyle={listContentStyle}
         />
       </View>
 
@@ -421,7 +428,7 @@ export default function NotesListScreen({ archived = false }: { archived?: boole
       {!archived && !keyboardVisible && chooserVisible && <Pressable
         onPress={closeChooser} accessible={false} style={StyleSheet.absoluteFill} className="bg-black/30" />}
 
-      {!archived && !keyboardVisible && <View pointerEvents="box-none" className="absolute inset-x-0 bottom-3">
+      {!archived && !keyboardVisible && <View pointerEvents="box-none" className="absolute inset-x-0" style={{ bottom: navigationSpace }}>
         <NoteTypeChooser
           visible={chooserVisible}
           onClose={closeChooser}
