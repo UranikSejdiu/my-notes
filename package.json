@@ -82,7 +82,7 @@
   },
   "overrides": {
     "react-native-enriched-html": {
-      "dompurify": "3.4.17"
+      "dompurify": "3.5.1"
     },
     "glob": "14.0.7",
     "minimatch": "11.0.9",
