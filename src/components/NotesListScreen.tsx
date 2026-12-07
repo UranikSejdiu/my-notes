@@ -312,6 +312,7 @@ export default function NotesListScreen({ archived = false }: { archived?: boole
         <Text className="text-sm text-muted-foreground">
           {searchQuery || kindFilter ? "No notes found" : (archived ? "No archived notes" : "No notes yet")}
         </Text>
+        {archived && !searchQuery && !kindFilter && <Text className="text-center text-xs text-muted-foreground">Archive a note from its ⋯ menu to keep it out of your list without deleting it.</Text>}
       </View>
     ),
     [archived, colors.mutedForeground, searchQuery, kindFilter]
@@ -364,7 +365,8 @@ export default function NotesListScreen({ archived = false }: { archived?: boole
             </Pressable>
           )}
         </View>}
-        <View className="flex-row flex-wrap gap-2">
+        {/* Filters only help once there is something to sort through; an active filter stays visible so it can be cleared. */}
+        {(kindFilter !== undefined || notes.length >= 6) && <View className="flex-row flex-wrap gap-2">
           {FILTERS.map(option => (
             <Pressable key={option.kind ?? "all"} onPress={() => handleFilter(option.kind)}
               accessibilityRole="button" accessibilityLabel={option.label} accessibilityState={{ selected: kindFilter === option.kind }}
@@ -372,7 +374,7 @@ export default function NotesListScreen({ archived = false }: { archived?: boole
               <Text className={`shrink text-center text-label-medium ${kindFilter === option.kind ? "font-semibold text-on-secondary-container" : "font-medium text-muted-foreground"}`}>{option.label}</Text>
             </Pressable>
           ))}
-        </View>
+        </View>}
       </View>
 
       <View className="flex-1" style={layout === "grid" ? styles.gridList : undefined}>
@@ -388,7 +390,7 @@ export default function NotesListScreen({ archived = false }: { archived?: boole
           renderItem={renderItem}
           ListHeaderComponentStyle={gridInset}
           ListFooterComponentStyle={gridInset}
-          ListHeaderComponent={archived ? undefined : <>
+          ListHeaderComponent={archived ? (notes.length > 0 ? <Text className="mb-3 text-sm text-muted-foreground">Archived notes stay here. Open one and choose Restore from ⋯ to move it back.</Text> : undefined) : <>
             {draftError && <Button variant="secondary" label={draftError + " Retry"} onPress={() => { void refreshDrafts(); }} />}
             {drafts.map(row => <View key={row.draft_key} className="mb-3 gap-2 rounded-[24px] border border-border bg-surface p-4">
               <Text accessibilityRole="header" className="text-base font-semibold text-foreground">

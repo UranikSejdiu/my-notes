@@ -44,7 +44,6 @@ export default function NotesTabsLayout() {
           <NavigationBar
             tabs={NOTES_TABS}
             activeTabId={routeName}
-            gutter={12}
             onTabPress={(tabId) => {
               const index = state.routes.findIndex((r) => r.name === tabId);
               if (index !== -1) {
