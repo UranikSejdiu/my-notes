@@ -1,0 +1,54 @@
+{
+  "meta": {
+    "format": "uranik-notes.backup",
+    "version": 2,
+    "appVersion": "1.0.0",
+    "exportedAt": "2030-01-01T00:00:00.000Z",
+    "platform": "android"
+  },
+  "tables": {
+    "notes": [
+      {
+        "id": 61,
+        "title": "Rich note",
+        "content": "<p>Hello <strong>world</strong></p>",
+        "plain_text": "Hello world",
+        "kind": "text",
+        "is_pinned": 1,
+        "is_archived": 0,
+        "color": "default",
+        "created_at": "2029-12-31 10:20:30",
+        "updated_at": "2029-12-31 10:20:30"
+      },
+      {
+        "id": 62,
+        "title": "Archived checklist",
+        "content": "",
+        "plain_text": "",
+        "kind": "checklist",
+        "is_pinned": 0,
+        "is_archived": 1,
+        "color": "default",
+        "created_at": "2029-12-31 10:20:30",
+        "updated_at": "2029-12-31 10:20:30"
+      }
+    ],
+    "noteItems": [
+      {
+        "id": 71,
+        "note_id": 62,
+        "text": "Keep ordering",
+        "checked": 1,
+        "position": 0
+      }
+    ]
+  },
+  "preferences": {
+    "theme": "dark",
+    "haptics": false,
+    "notes": {
+      "viewMode": "list",
+      "sort": "title"
+    }
+  }
+}

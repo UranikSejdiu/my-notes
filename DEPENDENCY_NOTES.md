@@ -22,8 +22,8 @@ The checked-in patches are applied by `postinstall`:
   drag cancellation and selection collapse behavior. The Android library inherits the
   host build plugins and skips its upstream source-formatting tasks.
 
-`npm run validate` checks the lint compatibility paths and file discovery along
-with app regressions. `npm run bundle:check`, Expo Doctor and a native Android
+`pnpm run validate` checks the lint compatibility paths and file discovery along
+with app regressions. `pnpm run bundle:check`, Expo Doctor and a native Android
 build also validate the overrides. Revisit them when upstream consumers adopt
 the fixed versions; do not remove a patch without checking its remaining callers.
 

@@ -2,7 +2,7 @@ import { Tabs } from "expo-router";
 import { Easing } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { NavigationBar } from "../../../src/components/NavigationBar";
-import { NOTES_TABS } from "../../../src/hub/tabs";
+import { NOTES_TABS } from "../../../src/constants/tabs";
 import { useThemeColors } from "../../../src/lib/theme";
 
 export default function NotesTabsLayout() {

@@ -4,7 +4,7 @@ import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import identity from "../appIdentity.json";
 import { getAppVersion } from "../constants/config";
-import { validateEnvelope, type BackupEnvelope } from "./notesBackupValidation";
+import { validateTables, type BackupTables } from "./backupValidation";
 import { saveBackupFile } from "./saveBackupFile";
 import { repairedSearchText } from "./noteContent";
 import { applyBackupPreferences, readBackupPreferences, validateBackupPreferences, type BackupPreferences } from "./backupPreferences";
@@ -40,21 +40,17 @@ function attachmentChars(tables: Envelope["tables"]): number {
   return Array.isArray(notes) ? notes.reduce((sum, row) => sum + (typeof row.attachments === "string" ? row.attachments.length : 0), 0) : 0;
 }
 
-/** Normalize only this app's tables, then use the established Hub validators. */
-export function parseBackup(json: string): { envelope: BackupEnvelope; sequences: Record<string, number>; preferences?: BackupPreferences } {
+/** Parse and validate a backup in this app's own format (versions 1 and 2). */
+export function parseBackup(json: string): { envelope: { meta: Row; tables: BackupTables }; sequences: Record<string, number>; preferences?: BackupPreferences } {
   if (json.length > MAX_BYTES || exceedsUtf8Limit(json)) throw new Error("Backup exceeds 50 MB");
   const raw: unknown = JSON.parse(json);
   if (!object(raw) || !object(raw.meta) || !object(raw.tables)) throw new Error("Invalid backup");
-  const own = raw.meta.format === identity.backupFormat;
-  const legacy = raw.meta.format === "personal-hub.backup";
-  if ((!own && !legacy) || (own && raw.meta.version !== 1 && raw.meta.version !== 2) || (legacy && (!Number.isInteger(raw.meta.version) || Number(raw.meta.version) < 1 || Number(raw.meta.version) > 7))) throw new Error("This backup belongs to another app or an unsupported version");
-  const version = own ? 7 : Number(raw.meta.version);
-  const tables: Row = { notes: [], noteItems: [] };
+  if (raw.meta.format !== identity.backupFormat || (raw.meta.version !== 1 && raw.meta.version !== 2)) throw new Error("This backup belongs to another app or an unsupported version");
+  const tables: Row = {};
   for (const [key] of TABLES) {
     const value = raw.tables[key];
-    const optionalLegacy = legacy && key === "noteItems" && version < 4;
-    if (value === undefined && !optionalLegacy) throw new Error(`Backup does not contain ${identity.title} data (${key})`);
-    if (value !== undefined) tables[key] = value;
+    if (value === undefined) throw new Error(`Backup does not contain ${identity.title} data (${key})`);
+    tables[key] = value;
     if (Array.isArray(value)) {
       const ids = new Set<unknown>();
       for (const row of value) {
@@ -66,7 +62,7 @@ export function parseBackup(json: string): { envelope: BackupEnvelope; sequences
       }
     }
   }
-  const checked = validateEnvelope({ meta: { ...raw.meta, format: "personal-hub.backup", version }, tables });
+  const checked = validateTables(tables);
   if (!checked.ok) throw new Error(checked.error);
   const sequences: Record<string, number> = {};
   if (raw.sequences !== undefined) {
@@ -79,7 +75,7 @@ export function parseBackup(json: string): { envelope: BackupEnvelope; sequences
       }
     }
   }
-  return { envelope: checked.data, sequences, preferences: validateBackupPreferences(raw.preferences) };
+  return { envelope: { meta: raw.meta, tables: checked.data }, sequences, preferences: validateBackupPreferences(raw.preferences) };
 }
 
 async function snapshot(tx: db.DbExecutor) {
@@ -178,7 +174,7 @@ async function replace(json: string, recovery: boolean): Promise<{ preferencesRe
         temp.write((await snapshot(tx)).json);
         temp.move(new File(Paths.document, SAFETY), { overwrite: true });
       }
-      // Children are removed first. The original Hub database is never opened.
+      // Children are removed first.
       for (const [, table] of [...TABLES].reverse()) await tx.execute(`DELETE FROM ${table}`);
       for (const [key, table] of TABLES) {
         const value = envelope.tables[key as keyof typeof envelope.tables];

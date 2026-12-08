@@ -60,7 +60,7 @@ export default function SettingsScreen() {
     setPending(null);
     setReceipt(pending.summary);
     if (result.preferences?.theme && result.preferencesRestored) setTheme(result.preferences.theme);
-    toast.success(result.preferencesRestored ? "Import complete. Your original Hub data is unchanged." : "Records imported. Some appearance settings could not be restored.");
+    toast.success(result.preferencesRestored ? "Backup imported" : "Records imported. Some appearance settings could not be restored.");
   });
 
   return <>
