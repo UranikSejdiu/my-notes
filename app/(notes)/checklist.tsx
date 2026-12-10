@@ -1,16 +1,13 @@
 import { draftSession } from "../../src/lib/noteDrafts";
 import { Text, TextInput } from "../../src/components/ui/Typography";
-import { forwardRef, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { ActivityIndicator, Keyboard, Pressable, View, type TextInputInstance as TextInputType } from "react-native";
-import { KeyboardAwareScrollView, KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
-import { ScrollView as GestureScrollView } from "react-native-gesture-handler";
-import Animated from "react-native-reanimated";
+import { KeyboardAwareScrollView, KeyboardStickyView, useKeyboardState, type KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
+import { useAnimatedRef } from "react-native-reanimated";
+import type Animated from "react-native-reanimated";
+import Sortable, { type SortableGridDragEndParams, type SortableGridRenderItemInfo } from "react-native-sortables";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { usePageMargins } from "../../src/lib/usePageMargins";
-import DraggableFlatList, {
-  ScaleDecorator,
-  type RenderItemParams,
-} from "react-native-draggable-flatlist";
 import { ArrowLeft, ChevronDown, ChevronRight, Plus, X } from "../../src/components/AppIcons";
 import { useRouter, useLocalSearchParams, usePreventRemove } from "expo-router";
 import { toast } from "sonner-native";
@@ -25,6 +22,7 @@ import {
 } from "../../src/lib/notes";
 import { useThemeColors } from "../../src/lib/theme";
 import { ConfirmDialog } from "../../src/components/ConfirmDialog";
+import { NoteLoadError } from "../../src/components/NoteLoadError";
 import { NoteActions } from "../../src/components/NoteActions";
 import { NoteAttachments } from "../../src/components/NoteAttachments";
 import { AttachmentToolbarButton } from "../../src/components/AttachmentToolbarButton";
@@ -38,12 +36,7 @@ import {
 } from "../../src/components/ChecklistItemRow";
 
 type ConfirmState = { kind: "discard" } | { kind: "delete" } | null;
-const AnimatedGestureScrollView = Animated.createAnimatedComponent(GestureScrollView);
-const KeyboardGestureScrollView = forwardRef<Animated.ScrollView, ComponentProps<typeof Animated.ScrollView>>(
-  function KeyboardGestureScrollView(props, ref) {
-    return <AnimatedGestureScrollView {...props} ref={ref} />;
-  }
-);
+const entryKey = (item: ChecklistEntry) => item.key;
 
 type LoadTarget =
   | { kind: "new" }
@@ -89,8 +82,12 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
   const [checkedExpanded, setCheckedExpanded] = useState(false);
   const [loading, setLoading] = useState(loadTarget.kind !== "invalid");
   const [asyncLoadFailed, setAsyncLoadFailed] = useState(false);
+  const [noteMissing, setNoteMissing] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const loadFailed = loadTarget.kind === "invalid" || asyncLoadFailed;
-  const draft = useMemo(() => draftSession("checklist", loadTarget.kind === "note" ? loadTarget.id : null, draftKey), [loadTarget, draftKey]);
+  const initialDraft = useMemo(() => draftSession("checklist", loadTarget.kind === "note" ? loadTarget.id : null, draftKey), [loadTarget, draftKey]);
+  // Replaced after each Save, because committing a session closes it.
+  const draftRef = useRef(initialDraft);
   const [saveError, setSaveError] = useState("");
   const [draftError, setDraftError] = useState("");
   // Same check as draft recovery; Save looks disabled until something changes.
@@ -99,6 +96,7 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
   const hadDraft = useRef(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
+  const scrollRef = useAnimatedRef<Animated.ScrollView>();
   // A ref closes the interval before React commits the disabled controls.
   const operationRef = useRef<"idle" | "dragging" | "saving" | "deleting">("idle");
   const isBusy = isSaving || isDragging || attachmentState.busy;
@@ -131,10 +129,10 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     if (loadTarget.kind === "invalid") return;
     let cancelled = false;
     const existingId = loadTarget.kind === "note" ? loadTarget.id : null;
-    Promise.all([existingId ? getNote(existingId) : undefined, draft.read(), existingId ? getChecklistItems(existingId) : []])
+    Promise.all([existingId ? getNote(existingId) : undefined, initialDraft.read(), existingId ? getChecklistItems(existingId) : []])
       .then(([note, recovery, noteItems]) => {
         if (cancelled) return;
-        if (existingId && !note) { setAsyncLoadFailed(true); setLoading(false); return; }
+        if (existingId && !note) { setNoteMissing(true); setAsyncLoadFailed(true); setLoading(false); return; }
         if (note && note.kind !== "checklist") {
           router.replace({ pathname: "/(notes)/editor", params: { id: String(note.id) } });
           return;
@@ -162,7 +160,7 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     return () => {
       cancelled = true;
     };
-  }, [draft, loadTarget, router, initializeAttachments, changeAttachments]);
+  }, [initialDraft, loadTarget, router, initializeAttachments, changeAttachments, loadAttempt]);
 
   const activeItems = useMemo(() => items.filter((item) => !item.checked), [items]);
   const checkedItems = useMemo(() => items.filter((item) => item.checked), [items]);
@@ -192,8 +190,25 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
 
   const handleChangeText = useCallback((key: string, text: string) => {
     if (isArchived || operationRef.current !== "idle") return;
+    const lineCount = (value: string) => value.split("\n").length;
+    const current = itemsRef.current.find((item) => item.key === key);
+    if (!current || lineCount(text) <= lineCount(current.text)) {
+      setItems((previous) =>
+        previous.map((item) => (item.key === key ? { ...item, text } : item))
+      );
+      return;
+    }
+    // Enter (or a multi-line paste) starts a new item for each following line.
+    const [first, ...rest] = text.split("\n");
+    const filled = rest.filter(Boolean);
+    const added = (filled.length ? filled : [""]).map((line) => ({
+      key: `new-${keyCounterRef.current++}`,
+      text: line,
+      checked: current.checked,
+    }));
+    pendingFocusRef.current = added[added.length - 1].key;
     setItems((previous) =>
-      previous.map((item) => (item.key === key ? { ...item, text } : item))
+      previous.flatMap((item) => (item.key === key ? [{ ...item, text: first }, ...added] : [item]))
     );
   }, [isArchived]);
 
@@ -222,12 +237,11 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
   }, [isArchived]);
 
   const handleDragEnd = useCallback(
-    ({ data }: { data: ChecklistEntry[] }) => {
+    ({ data }: SortableGridDragEndParams<ChecklistEntry>) => {
       if (operationRef.current !== "dragging") return;
       const reordered = [...data, ...itemsRef.current.filter((item) => item.checked)];
       itemsRef.current = reordered;
       setItems(reordered);
-      // onRelease precedes the drop animation; only onDragEnd has the final order.
       operationRef.current = "idle";
       setIsDragging(false);
     },
@@ -253,11 +267,11 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     if (!dirty && !hadDraft.current) return;
     hadDraft.current = dirty;
     let active = true;
-    void draft.write(dirty ? { title, pinned: isPinned, body: JSON.stringify(items.map(({ text, checked }) => ({ text, checked }))), attachments: attachmentState.attachments } : null)
+    void draftRef.current.write(dirty ? { title, pinned: isPinned, body: JSON.stringify(items.map(({ text, checked }) => ({ text, checked }))), attachments: attachmentState.attachments } : null)
       .then(() => { if (active) setDraftError(""); })
       .catch(() => { if (active) { hadDraft.current = true; setDraftError("Draft recovery could not be updated."); } });
     return () => { active = false; };
-  }, [draft, draftRetry, loading, loadFailed, isArchived, title, isPinned, attachmentState.attachments, attachmentsChanged, items]);
+  }, [draftRetry, loading, loadFailed, isArchived, title, isPinned, attachmentState.attachments, attachmentsChanged, items]);
 
   const pendingRemoveActionRef = useRef<(() => void) | null>(null);
   const checkingRemoveRef = useRef(false);
@@ -285,7 +299,7 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
 
   const handleConfirmDiscard = useCallback(async () => {
     if (operationRef.current !== "idle") return;
-    try { await draft.finish(async () => {}); }
+    try { await draftRef.current.finish(async () => {}); }
     catch { setSaveError("Could not discard the draft. Try again."); setConfirmState(null); return; }
     const pending = pendingRemoveActionRef.current;
     pendingRemoveActionRef.current = null;
@@ -296,7 +310,7 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
       allowRemoval();
       router.back();
     }
-  }, [allowRemoval, router, draft]);
+  }, [allowRemoval, router]);
 
   const persistNote = useCallback(async (archived?: boolean, leave?: () => void): Promise<boolean> => {
     if (isArchived || operationRef.current !== "idle" || loading || loadFailed || attachmentsBusyRef.current) return false;
@@ -307,21 +321,32 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     const savedPinned = pinnedRef.current;
     try {
       const payload: NewChecklistItem[] = savedItems.map(({ text, checked }) => ({ text, checked }));
-      await draft.finish(async tx => {
+      let savedId = noteId;
+      await draftRef.current.finish(async tx => {
         if (noteId) {
           await saveChecklistNote(noteId, { title: savedTitle, is_pinned: savedPinned, is_archived: archived,
             attachments: attachmentsChanged() ? attachmentsRef.current : undefined }, payload, tx);
         } else {
-          await createChecklistNote({ title: savedTitle, is_pinned: savedPinned, attachments: attachmentsRef.current }, payload, tx);
+          savedId = (await createChecklistNote({ title: savedTitle, is_pinned: savedPinned, attachments: attachmentsRef.current }, payload, tx)).id;
         }
       });
       snapshotRef.current = serialize(savedTitle, savedPinned, savedItems);
-      allowRemoval();
 
       toast.success(archived === undefined ? "Saved successfully" : archived ? "Note archived" : "Note restored to Notes");
-      // Leaving from the unsaved-changes dialog replays the navigation the user started.
-      if (leave) leave();
-      else router.back();
+      // Save keeps the note open, unless it came from the unsaved-changes dialog or archived the note.
+      if (leave || archived !== undefined) {
+        allowRemoval();
+        // Leaving from the dialog replays the navigation the user started.
+        if (leave) leave();
+        else router.back();
+      } else if (savedId !== null) {
+        draftRef.current = draftSession("checklist", savedId);
+        setNoteId(savedId);
+        initializeAttachments(attachmentsRef.current);
+        hadDraft.current = false;
+        setHasChanges(false);
+        setSaveError("");
+      }
       return true;
     } catch {
       setSaveError(archived === undefined ? "Could not save your changes. Tap Save to retry." : "Could not archive this note. Try Archive again.");
@@ -330,7 +355,7 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
       operationRef.current = "idle";
       setIsSaving(false);
     }
-  }, [allowRemoval, isArchived, loading, loadFailed, noteId, router, attachmentsRef, attachmentsBusyRef, attachmentsChanged, draft]);
+  }, [allowRemoval, isArchived, loading, loadFailed, noteId, router, attachmentsRef, attachmentsBusyRef, attachmentsChanged, initializeAttachments]);
 
   const handleSave = useCallback(() => persistNote(), [persistNote]);
   // Save from the leave dialog. A failed save keeps the user here with the error and the draft.
@@ -370,7 +395,7 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     setIsSaving(true);
     setConfirmState(null);
     try {
-      await draft.finish(tx => deleteNote(noteId, tx));
+      await draftRef.current.finish(tx => deleteNote(noteId, tx));
 
       allowRemoval();
       router.back();
@@ -380,7 +405,7 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
       operationRef.current = "idle";
       setIsSaving(false);
     }
-  }, [allowRemoval, draft, noteId, router]);
+  }, [allowRemoval, noteId, router]);
 
   const handleTogglePin = useCallback(() => {
     if (isArchived || operationRef.current !== "idle") return;
@@ -389,24 +414,22 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     setIsPinned(pinnedRef.current);
   }, [isArchived]);
 
+  // Rows ignore the drag itself, so picking one up does not re-render the list.
+  const rowsDisabled = isArchived || isSaving || attachmentState.busy;
   const renderItem = useCallback(
-    ({ item, drag, isActive }: RenderItemParams<ChecklistEntry>) => (
-      <ScaleDecorator>
-        <ChecklistItemRow
-          item={item}
-          grouped
-          readOnly={isArchived}
-          disabled={isArchived || isBusy}
-          isActive={isActive}
-          drag={drag}
-          onToggle={handleToggle}
-          onChangeText={handleChangeText}
-          onRemove={handleRemove}
-          registerInput={registerInput}
-        />
-      </ScaleDecorator>
+    ({ item }: SortableGridRenderItemInfo<ChecklistEntry>) => (
+      <ChecklistItemRow
+        item={item}
+        grouped
+        readOnly={isArchived}
+        disabled={rowsDisabled}
+        onToggle={handleToggle}
+        onChangeText={handleChangeText}
+        onRemove={handleRemove}
+        registerInput={registerInput}
+      />
     ),
-    [handleChangeText, handleRemove, handleToggle, isArchived, isBusy, registerInput]
+    [handleChangeText, handleRemove, handleToggle, isArchived, rowsDisabled, registerInput]
   );
 
   if (loading) {
@@ -419,17 +442,8 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
 
   if (loadFailed) {
     return (
-      <View className="flex-1 items-center justify-center gap-4 bg-background px-6">
-        <Text className="text-sm text-muted-foreground">Failed to load data.</Text>
-        <Pressable
-          onPress={() => router.back()}
-          className="min-h-[48px] justify-center rounded-full bg-primary px-4 py-2 active:opacity-70"
-          accessibilityRole="button"
-          accessibilityLabel="Cancel"
-        >
-          <Text className="text-sm font-medium text-primary-foreground">Cancel</Text>
-        </Pressable>
-      </View>
+      <NoteLoadError notFound={noteMissing || loadTarget.kind === "invalid"} onBack={() => router.back()}
+        onRetry={() => { setLoading(true); setAsyncLoadFailed(false); setLoadAttempt(n => n + 1); }} />
     );
   }
 
@@ -476,8 +490,7 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
 
           {checkedExpanded
             ? checkedItems.map((item) => (
-                isArchived ? <ChecklistItemRow key={item.key} item={item} grouped readOnly disabled isActive={false}
-                  drag={() => {}} onToggle={handleToggle} onChangeText={handleChangeText}
+                isArchived ? <ChecklistItemRow key={item.key} item={item} grouped readOnly disabled onToggle={handleToggle} onChangeText={handleChangeText}
                   onRemove={handleRemove} registerInput={registerInput} /> : <View key={item.key} className="flex-row items-center gap-1 px-3">
                   <Checkbox checked
                     onPress={() => handleToggle(item.key)}
@@ -529,19 +542,15 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
           </Pressable>}
           {isArchived && <Text className="py-2 text-sm text-muted-foreground">Archived · read only</Text>}
 
-          <DraggableFlatList
-            className="w-full"
-            data={activeItems}
-            keyExtractor={(item) => item.key}
-            renderItem={renderItem}
-            onDragBegin={handleDragBegin}
-            onDragEnd={handleDragEnd}
+          <KeyboardAwareScrollView
+            ref={scrollRef as unknown as Ref<KeyboardAwareScrollViewRef>}
+            className="w-full flex-1"
+            bottomOffset={80}
             keyboardShouldPersistTaps="handled"
-            renderScrollComponent={(props) => <KeyboardAwareScrollView {...props} ScrollViewComponent={KeyboardGestureScrollView} bottomOffset={80} />}
             showsVerticalScrollIndicator={false}
-            containerStyle={{ flex: 1 }}
             contentContainerStyle={{ flexGrow: 1, paddingBottom: isArchived ? insets.bottom + 16 : 16 }}
-            ListHeaderComponent={<View>
+          >
+            <View>
               <TextInput
                 value={title}
                 editable={!isArchived && !isBusy}
@@ -558,9 +567,27 @@ function ChecklistEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
               />
               <NoteAttachments state={attachmentState} readOnly={isArchived} disabled={isBusy} />
               <View className="h-2" />
-            </View>}
-            ListFooterComponent={listFooter}
-          />
+            </View>
+            <Sortable.Grid
+              data={activeItems}
+              keyExtractor={entryKey}
+              renderItem={renderItem}
+              scrollableRef={scrollRef}
+              customHandle
+              sortEnabled={!isArchived && !isSaving && !attachmentState.busy}
+              dragActivationDelay={0}
+              enableActiveItemSnap={false}
+              activeItemScale={1}
+              activeItemShadowOpacity={0}
+              inactiveItemOpacity={1}
+              itemEntering={null}
+              itemExiting={null}
+              dropAnimationDuration={140}
+              onDragStart={handleDragBegin}
+              onDragEnd={handleDragEnd}
+            />
+            {listFooter}
+          </KeyboardAwareScrollView>
           {!isArchived && <KeyboardStickyView className="w-full bg-background"
             style={{ paddingBottom: (keyboardVisible ? 0 : insets.bottom) + 8 }}>
             <View className="flex-row items-center justify-between rounded-[30px] border border-border bg-surface p-1">

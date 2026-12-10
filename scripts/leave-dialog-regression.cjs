@@ -88,11 +88,13 @@ module.exports = async function checkLeaveDialog(root) {
     const save = source.slice(source.indexOf('const handleConfirmSave'), source.indexOf('}, [persistNote]);'));
     assert.match(save, /const pending = pendingRemoveActionRef\.current \?\? undefined;\s+await persistNote\(undefined, pending\);/, `${screen}: Save resumes the navigation the user started`);
     const persist = source.slice(source.indexOf('const persistNote'), source.indexOf('const handleSave'));
-    assert.match(persist, /await draft\.finish\(/, `${screen}: saving clears draft recovery only when the note commits`);
-    assert.match(persist, /if \(leave\) leave\(\);\s+else router\.back\(\);\s+return true;/);
+    assert.match(persist, /await draftRef\.current\.finish\(/, `${screen}: saving clears draft recovery only when the note commits`);
+    assert.match(persist, /if \(leave \|\| archived !== undefined\) \{\s+allowRemoval\(\);/, `${screen}: Save keeps the note open unless leaving or archiving`);
+    assert.match(persist, /if \(leave\) leave\(\);\s+else router\.back\(\);/);
+    assert.match(persist, new RegExp(`draftRef\\.current = draftSession\\("${screen === 'editor' ? 'text' : 'checklist'}", savedId\\)`), `${screen}: edits after Save are recovered again`);
     assert.match(persist, /catch \{\s+setSaveError\([^)]*\);\s+return false;/, `${screen}: a failed save stays on the note with its error`);
     const discard = source.slice(source.indexOf('const handleConfirmDiscard'), source.indexOf('const persistNote'));
-    assert.match(discard, /await draft\.finish\(async \(\) => \{\}\)/, `${screen}: Discard still clears the draft`);
+    assert.match(discard, /await draftRef\.current\.finish\(async \(\) => \{\}\)/, `${screen}: Discard still clears the draft`);
     assert.match(source, /accessibilityLabel="Back to notes"/, `${screen}: back button names its destination`);
     assert.match(source, /<ActivityIndicator color=\{colors\.primary\} accessibilityLabel="Loading note" \/>/, `${screen}: loading uses the shared spinner`);
     assert.doesNotMatch(source, /Leave anyway\?/);

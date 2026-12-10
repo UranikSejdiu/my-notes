@@ -32,6 +32,7 @@ import {
 } from "../../src/lib/notes";
 import { useThemeColors } from "../../src/lib/theme";
 import { ConfirmDialog } from "../../src/components/ConfirmDialog";
+import { NoteLoadError } from "../../src/components/NoteLoadError";
 import { NoteActions } from "../../src/components/NoteActions";
 import { NoteAttachments } from "../../src/components/NoteAttachments";
 import { AttachmentToolbarButton } from "../../src/components/AttachmentToolbarButton";
@@ -163,9 +164,13 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
   }, [id]);
   const [loading, setLoading] = useState(loadTarget.kind !== "invalid");
   const [asyncLoadFailed, setAsyncLoadFailed] = useState(false);
+  const [noteMissing, setNoteMissing] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const loadFailed = loadTarget.kind === "invalid" || asyncLoadFailed;
   const [initialHtml, setInitialHtml] = useState("<p></p>");
-  const draft = useMemo(() => draftSession("text", loadTarget.kind === "note" ? loadTarget.id : null, draftKey), [loadTarget, draftKey]);
+  const initialDraft = useMemo(() => draftSession("text", loadTarget.kind === "note" ? loadTarget.id : null, draftKey), [loadTarget, draftKey]);
+  // Replaced after each Save, because committing a session closes it.
+  const draftRef = useRef(initialDraft);
   const [saveError, setSaveError] = useState("");
   const [draftError, setDraftError] = useState("");
   // Same check as draft recovery; Save looks disabled until something changes.
@@ -242,10 +247,10 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     if (loadTarget.kind === "invalid") return;
     let cancelled = false;
     const existingId = loadTarget.kind === "note" ? loadTarget.id : null;
-    Promise.all([existingId ? getNote(existingId) : undefined, draft.read()])
+    Promise.all([existingId ? getNote(existingId) : undefined, initialDraft.read()])
       .then(([note, recovery]) => {
         if (cancelled) return;
-        if (existingId && !note) { setAsyncLoadFailed(true); setLoading(false); return; }
+        if (existingId && !note) { setNoteMissing(true); setAsyncLoadFailed(true); setLoading(false); return; }
         if (note && note.kind !== "text") {
           router.replace({ pathname: "/(notes)/checklist", params: { id: String(note.id) } });
           return;
@@ -276,7 +281,7 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     return () => {
       cancelled = true;
     };
-  }, [draft, loadTarget, router, initializeAttachments, changeAttachments]);
+  }, [initialDraft, loadTarget, router, initializeAttachments, changeAttachments, loadAttempt]);
 
   // Capture the editor's normalized HTML once it is ready so change checks
   // compare against the real serialized form, not the pre-parse default.
@@ -445,11 +450,11 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     if (!dirty && !hadDraft.current) return;
     hadDraft.current = dirty;
     let active = true;
-    void draft.write(dirty ? { title, pinned: isPinned, body: currentHtml, attachments: attachmentState.attachments } : null)
+    void draftRef.current.write(dirty ? { title, pinned: isPinned, body: currentHtml, attachments: attachmentState.attachments } : null)
       .then(() => { if (active) setDraftError(""); })
       .catch(() => { if (active) { hadDraft.current = true; setDraftError("Draft recovery could not be updated."); } });
     return () => { active = false; };
-  }, [draft, draftRetry, loading, loadFailed, isArchived, title, isPinned, attachmentState.attachments, attachmentsChanged, currentHtml, initialHtml]);
+  }, [draftRetry, loading, loadFailed, isArchived, title, isPinned, attachmentState.attachments, attachmentsChanged, currentHtml, initialHtml]);
 
   const pendingRemoveActionRef = useRef<(() => void) | null>(null);
   const checkingRemoveRef = useRef(false);
@@ -483,7 +488,7 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
 
   const handleConfirmDiscard = useCallback(async () => {
     if (mutationInFlightRef.current) return;
-    try { await draft.finish(async () => {}); }
+    try { await draftRef.current.finish(async () => {}); }
     catch { setSaveError("Could not discard the draft. Try again."); setConfirmState(null); return; }
     const pending = pendingRemoveActionRef.current;
     pendingRemoveActionRef.current = null;
@@ -494,7 +499,7 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
       allowRemoval();
       router.back();
     }
-  }, [allowRemoval, router, draft]);
+  }, [allowRemoval, router]);
 
   const persistNote = useCallback(async (archived?: boolean, leave?: () => void): Promise<boolean> => {
     if (isArchived || mutationInFlightRef.current || isAddingItem || loading || loadFailed || attachmentsBusyRef.current) return false;
@@ -507,24 +512,40 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     try {
       // Normalize before persisting so the stored HTML, the search index and
       // the list preview can never show a struck-through unchecked item.
-      const content = applyCheckedStrikethrough(await editor.getHTML());
-      await draft.finish(async tx => {
+      const html = await editor.getHTML();
+      const content = applyCheckedStrikethrough(html);
+      let savedId = noteId;
+      await draftRef.current.finish(async tx => {
         if (noteId) {
           await updateNote(noteId, { title: savedTitle, content, is_pinned: savedPinned, is_archived: archived,
             attachments: attachmentsChanged() ? attachmentsRef.current : undefined }, tx);
         } else {
-          await createNote({ title: savedTitle, content, is_pinned: savedPinned, attachments: attachmentsRef.current }, tx);
+          savedId = (await createNote({ title: savedTitle, content, is_pinned: savedPinned, attachments: attachmentsRef.current }, tx)).id;
         }
       });
+      if (content !== html) editor.setValue(content);
       savedSnapshotRef.current = content;
       contentChangedBeforeSnapshotRef.current = false;
       checkedStatesRef.current = parseCheckedStates(content);
-      allowRemoval();
 
       toast.success(archived === undefined ? "Saved successfully" : archived ? "Note archived" : "Note restored to Notes");
-      // Leaving from the unsaved-changes dialog replays the navigation the user started.
-      if (leave) leave();
-      else router.back();
+      // Save keeps the note open, unless it came from the unsaved-changes dialog or archived the note.
+      if (leave || archived !== undefined) {
+        allowRemoval();
+        // Leaving from the dialog replays the navigation the user started.
+        if (leave) leave();
+        else router.back();
+      } else if (savedId !== null) {
+        draftRef.current = draftSession("text", savedId);
+        setNoteId(savedId);
+        initialFieldsRef.current = { title: savedTitle, pinned: savedPinned };
+        initializeAttachments(attachmentsRef.current);
+        resumed.current = false;
+        hadDraft.current = false;
+        setCurrentHtml(content);
+        setHasChanges(false);
+        setSaveError("");
+      }
       return true;
     } catch {
       setSaveError(archived === undefined ? "Could not save your changes. Tap Save to retry." : "Could not archive this note. Try Archive again.");
@@ -533,7 +554,7 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
       mutationInFlightRef.current = false;
       setIsSaving(false);
     }
-  }, [allowRemoval, isArchived, isAddingItem, loading, loadFailed, noteId, router, attachmentsRef, attachmentsBusyRef, attachmentsChanged, draft]);
+  }, [allowRemoval, isArchived, isAddingItem, loading, loadFailed, noteId, router, attachmentsRef, attachmentsBusyRef, attachmentsChanged, initializeAttachments]);
 
   const handleSave = useCallback(() => persistNote(), [persistNote]);
   // Save from the leave dialog. A failed save keeps the user here with the error and the draft.
@@ -573,7 +594,7 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
     setIsSaving(true);
     setConfirmState(null);
     try {
-      await draft.finish(tx => deleteNote(noteId, tx));
+      await draftRef.current.finish(tx => deleteNote(noteId, tx));
 
       allowRemoval();
       router.back();
@@ -583,7 +604,7 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
       mutationInFlightRef.current = false;
       setIsSaving(false);
     }
-  }, [allowRemoval, draft, isAddingItem, noteId, router]);
+  }, [allowRemoval, isAddingItem, noteId, router]);
 
   const handleTogglePin = useCallback(() => {
     if (isArchived || mutationInFlightRef.current || isAddingItem) return;
@@ -651,17 +672,8 @@ function NotesEditor({ id, draftKey }: { id?: string; draftKey?: string }) {
 
   if (loadFailed) {
     return (
-      <View className="flex-1 items-center justify-center gap-4 bg-background px-6">
-        <Text className="text-sm text-muted-foreground">Failed to load data.</Text>
-        <Pressable
-          onPress={() => router.back()}
-          className="min-h-[48px] justify-center rounded-full bg-primary px-4 py-2"
-          accessibilityRole="button"
-          accessibilityLabel="Cancel"
-        >
-          <Text className="text-sm font-medium text-primary-foreground">Cancel</Text>
-        </Pressable>
-      </View>
+      <NoteLoadError notFound={noteMissing || loadTarget.kind === "invalid"} onBack={() => router.back()}
+        onRetry={() => { setLoading(true); setAsyncLoadFailed(false); setLoadAttempt(n => n + 1); }} />
     );
   }
 

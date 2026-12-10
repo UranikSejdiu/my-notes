@@ -1,6 +1,7 @@
 import { Text, TextInput } from "./ui/Typography";
 import { memo, useEffect, useRef } from "react";
 import { Pressable, View, type TextInputInstance as TextInputType } from "react-native";
+import Sortable from "react-native-sortables";
 import { GripVertical, X } from "./AppIcons";
 import { Checkbox } from "./ui/Checkbox";
 import { cn } from "../lib/utils";
@@ -18,8 +19,6 @@ interface ChecklistItemRowProps {
   disabled?: boolean;
   readOnly?: boolean;
   grouped?: boolean;
-  isActive: boolean;
-  drag: () => void;
   onToggle: (key: string) => void;
   onChangeText: (key: string, text: string) => void;
   onRemove: (key: string) => void;
@@ -31,8 +30,6 @@ export const ChecklistItemRow = memo(function ChecklistItemRow({
   disabled = false,
   readOnly = false,
   grouped = false,
-  isActive,
-  drag,
   onToggle,
   onChangeText,
   onRemove,
@@ -62,19 +59,19 @@ export const ChecklistItemRow = memo(function ChecklistItemRow({
   }
 
   return (
-    <View className={cn("min-h-[64px] flex-row items-start gap-1 px-2 py-2", grouped && "border-b border-border/60", isActive && "bg-muted/40")}>
-      <Pressable
-        onLongPress={drag}
-        disabled={disabled && !isActive}
-        delayLongPress={150}
-        className="h-12 w-12 items-center justify-center rounded-full active:bg-muted"
-        accessible
-        accessibilityRole="button"
-        accessibilityLabel="Drag to reorder"
-        accessibilityState={{ disabled: disabled && !isActive }}
-      >
-        <GripVertical size={18} color={colors.mutedForeground} />
-      </Pressable>
+    // Opaque, so a dragged row covers the one it passes over.
+    <View className={cn("min-h-[64px] flex-row items-start gap-1 bg-background px-2 py-2", grouped && "border-b border-border/60")}>
+      <Sortable.Handle>
+        <View
+          className="h-12 w-12 items-center justify-center rounded-full"
+          accessible
+          accessibilityRole="button"
+          accessibilityLabel="Drag to reorder"
+          accessibilityState={{ disabled }}
+        >
+          <GripVertical size={18} color={colors.mutedForeground} />
+        </View>
+      </Sortable.Handle>
 
       <Checkbox checked={item.checked}
         onPress={() => onToggle(item.key)}
@@ -88,6 +85,8 @@ export const ChecklistItemRow = memo(function ChecklistItemRow({
         value={item.text}
         editable={!disabled}
         onChangeText={(text) => onChangeText(item.key, text)}
+        // Only while empty: on Android a label replaces the typed text for TalkBack.
+        accessibilityLabel={item.text ? undefined : "List item"}
         placeholder="List item"
         placeholderTextColor={colors.mutedForeground}
         multiline
