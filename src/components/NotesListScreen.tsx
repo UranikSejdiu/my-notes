@@ -2,8 +2,8 @@ import { Text, TextInput } from "./ui/Typography";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { View, Pressable, ActivityIndicator, Keyboard, StyleSheet, useWindowDimensions } from "react-native";
 import { FlashList, type ListRenderItemInfo } from "@shopify/flash-list";
-import { Archive, FileText, LayoutGrid, Plus, Search, X, XCircle } from "./AppIcons";
-import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { Archive, FileText, LayoutGrid, Plus, Search, X } from "./AppIcons";
+import Animated, { FadeOut, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import { useRouter, useFocusEffect } from "expo-router";
 import { toast } from "sonner-native";
@@ -35,6 +35,23 @@ const styles = StyleSheet.create({
   gridList: { marginHorizontal: -4 },
   gridInset: { paddingHorizontal: 4 },
 });
+
+/** Grows leftwards out of the search button into the header row, so nothing below it moves. */
+function HeaderSearchField({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+  const colors = useThemeColors();
+  const progress = useSharedValue(0);
+  useEffect(() => { progress.set(withTiming(1, { duration: 220, reduceMotion: ReduceMotion.System })); }, [progress]);
+  const grow = useAnimatedStyle(() => ({ width: `${progress.get() * 100}%`, opacity: progress.get() }));
+  return <Animated.View exiting={FadeOut.duration(120).reduceMotion(ReduceMotion.System)} style={{ flex: 1, alignItems: "flex-end" }}>
+    <Animated.View style={[{ overflow: "hidden" }, grow]}>
+      <View className="h-12 flex-row items-center gap-2 rounded-full border border-border bg-surface px-3">
+        <Search size={16} color={colors.mutedForeground} />
+        <TextInput autoFocus value={value} onChangeText={onChange} returnKeyType="search" placeholder="Search" accessibilityLabel={label}
+          placeholderTextColor={colors.mutedForeground} className="h-full min-w-0 flex-1 py-0 text-base text-foreground" />
+      </View>
+    </Animated.View>
+  </Animated.View>;
+}
 
 const FILTERS: { kind: NoteKind | undefined; label: string }[] = [
   { kind: undefined, label: "All notes" },
@@ -322,9 +339,11 @@ export default function NotesListScreen({ archived = false }: { archived?: boole
     <KeyboardAvoidingView className="flex-1 bg-background" behavior="padding" automaticOffset style={pageMargins}>
       <View className="gap-3 pb-3 pt-4">
         <View className="min-h-[48px] flex-row items-center gap-1">
-          <Text accessibilityRole="header" className="min-w-0 flex-1 text-2xl font-semibold text-foreground">
+          <Text accessibilityRole="header" className={`${searchVisible ? "shrink" : "flex-1"} min-w-0 text-2xl font-semibold text-foreground`}>
             {archived ? "Archive" : "My Notes"}
           </Text>
+          {searchVisible && <HeaderSearchField value={searchQuery} label={archived ? "Search archive" : "Search notes"}
+            onChange={(v) => { setSearchQuery(v); searchRef.current = v; debouncedSearch(v); }} />}
           <IconButton icon={searchVisible ? X : Search} selected={searchVisible}
             accessibilityLabel={searchVisible ? "Close search" : archived ? "Search archive" : "Search notes"}
             accessibilityState={{ expanded: searchVisible }} className="border border-border bg-surface"
@@ -338,33 +357,6 @@ export default function NotesListScreen({ archived = false }: { archived?: boole
             accessibilityHint="Change layout and sort order" accessibilityState={{ expanded: viewOptionsVisible }} />
         </View>
 
-        {searchVisible && <View className="min-h-[48px] flex-row items-center gap-2 rounded-full border border-border bg-surface px-4">
-          <Search size={18} color={colors.mutedForeground} />
-          <TextInput
-            autoFocus
-            value={searchQuery}
-            onChangeText={(v) => {
-              setSearchQuery(v);
-              searchRef.current = v;
-              debouncedSearch(v);
-            }}
-            placeholder={archived ? "Search archive" : "Search notes"}
-            accessibilityLabel={archived ? "Search archive" : "Search notes"}
-            placeholderTextColor={colors.mutedForeground}
-            className="min-h-[48px] min-w-0 flex-1 text-body-medium text-foreground"
-          />
-          {searchQuery.length > 0 && (
-            <Pressable
-              onPress={clearSearch}
-              className="h-12 w-12 items-center justify-center rounded-full active:opacity-70"
-              accessible
-              accessibilityRole="button"
-              accessibilityLabel="Clear"
-            >
-              <XCircle size={16} color={colors.mutedForeground} />
-            </Pressable>
-          )}
-        </View>}
         {/* Filters only help once there is something to sort through; an active filter stays visible so it can be cleared. */}
         {(kindFilter !== undefined || notes.length >= 6) && <View className="flex-row flex-wrap gap-2">
           {FILTERS.map(option => (
