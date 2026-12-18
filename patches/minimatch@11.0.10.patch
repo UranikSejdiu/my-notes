@@ -1,8 +1,8 @@
 diff --git a/dist/commonjs/index.js b/dist/commonjs/index.js
-index eb1c915..a9de8ab 100644
+index 8e1a2b9..c932f4f 100644
 --- a/dist/commonjs/index.js
 +++ b/dist/commonjs/index.js
-@@ -1881,4 +1881,7 @@ exports.minimatch = minimatch;
+@@ -1879,4 +1879,7 @@ Object.defineProperty(exports, "unescape", { enumerable: true, get: function ()
  exports.minimatch.Minimatch = Minimatch;
  exports.minimatch.escape = escape_js_1.escape;
  exports.minimatch.unescape = unescape_js_1.unescape;
