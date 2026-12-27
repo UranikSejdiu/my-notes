@@ -6,6 +6,7 @@ import identity from "../appIdentity.json";
 import { getAppVersion } from "../constants/config";
 import { validateTables, type BackupTables } from "./backupValidation";
 import { saveBackupFile } from "./saveBackupFile";
+import { recordExport, runAutoExport, turnOnAutoExport } from "./backupStatus";
 import { repairedSearchText } from "./noteContent";
 import { applyBackupPreferences, readBackupPreferences, validateBackupPreferences, type BackupPreferences } from "./backupPreferences";
 import { BackupTooLargeError, MAX_BACKUP_BYTES } from "./backupSize";
@@ -116,6 +117,12 @@ export async function estimateBackupBytes(): Promise<number> {
   return total;
 }
 
+/** What Android would copy to the cloud: the notes and the copy kept from the last import. */
+export async function estimateCloudBytes(): Promise<number> {
+  const safety = new File(Paths.document, SAFETY);
+  return await estimateBackupBytes() + (safety.exists ? safety.size : 0);
+}
+
 export async function buildBackupEnvelope(): Promise<Envelope> {
   return (await db.withTransaction(snapshot)).envelope;
 }
@@ -127,8 +134,12 @@ async function backupJson(): Promise<string> {
 export function hasSafetyBackup(): boolean { return new File(Paths.document, SAFETY).exists; }
 
 export async function exportBackupToFile(): Promise<string | null> {
-  return saveBackupFile(`${identity.id}-backup`, backupJson, exportBackup);
+  const uri = await saveBackupFile(`${identity.id}-backup`, backupJson, exportBackup);
+  if (uri) recordExport();
+  return uri;
 }
+export const turnOnWeeklyExport = () => turnOnAutoExport(`${identity.id}-backup`, backupJson);
+export const autoExportIfDue = () => runAutoExport(`${identity.id}-backup`, backupJson);
 
 export async function exportBackup(): Promise<string> {
   const json = await backupJson();

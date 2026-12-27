@@ -32,6 +32,16 @@
     "plugins": [
       "./plugins/withLaunchResources",
       [
+        "./plugins/withAppShortcuts",
+        {
+          "color": "#4F6B45",
+          "items": [
+          { "id": "new-note", "label": "New note" },
+          { "id": "new-checklist", "label": "New checklist" }
+          ]
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "Choose photos to attach to your notes.",

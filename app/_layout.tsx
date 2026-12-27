@@ -13,6 +13,8 @@ import "../global.css";
 import { ThemeProvider, useTheme, useThemeVariables } from "../src/lib/theme";
 import { initDatabase } from "../src/lib/db";
 import { UpdateProvider } from "../src/lib/UpdateContext";
+import { useAutoExport } from "../src/components/BackupStatus";
+import { autoExportIfDue } from "../src/lib/backup";
 import { clearAttachmentCache } from "../src/lib/attachmentFiles";
 
 void SplashScreen.preventAutoHideAsync().catch(() => {
@@ -20,6 +22,7 @@ void SplashScreen.preventAutoHideAsync().catch(() => {
 });
 
 function RootLayoutInner() {
+  useAutoExport(autoExportIfDue);
   const { resolvedTheme } = useTheme();
   const themeVariables = useThemeVariables();
   // Back at the root leaves the app without asking, as Android users expect.

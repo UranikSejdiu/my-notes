@@ -3,6 +3,17 @@ export const MAX_BACKUP_BYTES = 50 * 1024 * 1024;
 /** Warn early enough that a few more photos do not make export fail. */
 export const BACKUP_WARNING_BYTES = 40 * 1024 * 1024;
 
+/** Android's own cloud backup skips an app whose data is larger than this. */
+export const CLOUD_BACKUP_LIMIT_BYTES = 25 * 1024 * 1024;
+export const CLOUD_WARNING_BYTES = 20 * 1024 * 1024;
+
+export function cloudBackupWarning(bytes: number): string | null {
+  const limit = formatMegabytes(CLOUD_BACKUP_LIMIT_BYTES);
+  if (bytes > CLOUD_BACKUP_LIMIT_BYTES) return `Android's cloud backup stops at ${limit} per app, so it no longer covers your notes. Use weekly auto-export, or remove large attachments.`;
+  if (bytes > CLOUD_WARNING_BYTES) return `Your notes are close to ${limit}, where Android's cloud backup stops covering them.`;
+  return null;
+}
+
 export type BackupSizeStatus = "ok" | "near" | "over";
 
 export function backupSizeStatus(bytes: number): BackupSizeStatus {
@@ -37,6 +48,7 @@ export function attachmentSizeWarning(before: number, after: number): string | n
   const status = backupSizeStatus(after);
   if (status === "over") return `With this attachment your backup would be about ${formatMegabytes(after)}, over the ${formatMegabytes(MAX_BACKUP_BYTES)} limit, and export will stop working. Remove it or other attachments before your next backup.`;
   if (status === "near" && backupSizeStatus(before) === "ok") return `Your backup is now about ${formatMegabytes(after)}, close to the ${formatMegabytes(MAX_BACKUP_BYTES)} limit. Keep an eye on large attachments.`;
+  if (before <= CLOUD_BACKUP_LIMIT_BYTES && after > CLOUD_BACKUP_LIMIT_BYTES) return cloudBackupWarning(after);
   return null;
 }
 

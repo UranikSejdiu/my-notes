@@ -13,8 +13,9 @@ import { useNavigationBarSpace } from "../lib/navigationBarSpace";
 import { useTheme, useThemeColors } from "../lib/theme";
 import { usePageMargins } from "../lib/usePageMargins";
 import { PreferenceChoices } from "./PreferenceChoices";
-import { estimateBackupBytes, exportBackupToFile, importBackup, previewBackup, readBackupFile } from "../lib/backup";
-import { backupSizeMessage } from "../lib/backupSize";
+import { estimateBackupBytes, estimateCloudBytes, exportBackupToFile, importBackup, previewBackup, readBackupFile, turnOnWeeklyExport } from "../lib/backup";
+import { BackupStatus } from "./BackupStatus";
+import { backupSizeMessage, cloudBackupWarning } from "../lib/backupSize";
 import identity from "../appIdentity.json";
 
 export default function SettingsScreen() {
@@ -28,7 +29,9 @@ export default function SettingsScreen() {
   const [receipt, setReceipt] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [backupSize, setBackupSize] = useState<ReturnType<typeof backupSizeMessage> | null>(null);
+  const [cloudWarning, setCloudWarning] = useState<string | null>(null);
   const refreshBackupSize = useCallback(() => {
+    estimateCloudBytes().then(bytes => setCloudWarning(cloudBackupWarning(bytes)), () => setCloudWarning(null));
     estimateBackupBytes().then(bytes => setBackupSize(backupSizeMessage(bytes)), () => setBackupSize(null));
   }, []);
   useFocusEffect(useCallback(() => {
@@ -80,6 +83,8 @@ export default function SettingsScreen() {
             <Button className="min-w-[104px] flex-1" label="Export" disabled={busy} onPress={() => void run(exportBackupToFile, "Backup saved")} />
             <Button className="min-w-[104px] flex-1" label="Import" variant="secondary" disabled={busy} onPress={() => void pick()} />
           </View>
+          <BackupStatus disabled={busy} onTurnOn={turnOnWeeklyExport} />
+          {cloudWarning && <Text accessibilityRole="alert" className="text-sm font-medium text-foreground">{cloudWarning}</Text>}
           {backupSize && <Text accessibilityRole={backupSize.status === "ok" ? undefined : "alert"}
             className={backupSize.status === "over" ? "text-sm text-destructive" : backupSize.status === "near" ? "text-sm font-medium text-foreground" : "text-sm text-muted-foreground"}>
             {backupSize.text}

@@ -2,13 +2,17 @@ import { Text, TextInput } from "./ui/Typography";
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { View, Pressable, ActivityIndicator, Keyboard, StyleSheet, useWindowDimensions } from "react-native";
 import { FlashList, type ListRenderItemInfo } from "@shopify/flash-list";
-import { Archive, FileText, LayoutGrid, Plus, Search, X } from "./AppIcons";
+import { Archive, FileText, LayoutGrid, Plus, RotateCcw, Search, X } from "./AppIcons";
+import { SwipeAction } from "./SwipeAction";
+import { showUndoAlert } from "./AppAlerts";
 import Animated, { FadeOut, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
 import { useRouter, useFocusEffect } from "expo-router";
 import { toast } from "sonner-native";
 import {
   loadNotesPage,
+  restoreNote,
+  updateNote,
   type Note,
   type NoteSort,
 } from "../lib/notes";
@@ -276,6 +280,22 @@ export default function NotesListScreen({ archived = false }: { archived?: boole
     [router, archived]
   );
 
+  const setArchived = useCallback(async (note: Note, archive: boolean) => {
+    if (archive) await updateNote(note.id, { is_archived: true });
+    else await restoreNote(note.id);
+  }, []);
+  const swipeNote = useCallback((note: Note) => {
+    void setArchived(note, !archived).then(() => {
+      setNotes(current => current.filter(row => row.id !== note.id));
+      pagingRef.current.offset = Math.max(0, pagingRef.current.offset - 1);
+      showUndoAlert(archived ? "Note restored" : "Note archived", () => {
+        void setArchived(note, archived)
+          .then(() => load(searchRef.current, sortRef.current))
+          .catch(() => toast.error("Could not undo."));
+      });
+    }).catch(() => toast.error(archived ? "Could not restore the note." : "Could not archive the note."));
+  }, [archived, load, setArchived]);
+
   // Keep a readable column width as the device or its text size changes.
   const layout = viewMode === "grid" && (width - pageMargins.marginLeft - pageMargins.marginRight) / fontScale >= 336 ? "grid" : "list";
   const gridInset = layout === "grid" ? styles.gridInset : undefined;
@@ -315,11 +335,16 @@ export default function NotesListScreen({ archived = false }: { archived?: boole
       }
       return (
         <View style={gridInset}>
-          <NoteCard note={item.note} layout={layout} first={item.first} last={item.last} onPress={handleNotePress} />
+          {/* A note with an unsaved draft stays put: archived notes are read-only. */}
+          <SwipeAction key={item.note.id} label={archived ? "Restore" : "Archive"} icon={archived ? RotateCcw : Archive}
+            disabled={drafts.some(draft => draft.note_id === item.note.id)} onSwipe={() => swipeNote(item.note)}
+            className={layout === "grid" || item.last ? "mb-3 rounded-[24px]" : ""}>
+            <NoteCard note={item.note} layout={layout} first={item.first} last={item.last} onPress={handleNotePress} />
+          </SwipeAction>
         </View>
       );
     },
-    [handleNotePress, layout, gridInset]
+    [handleNotePress, layout, gridInset, archived, drafts, swipeNote]
   );
 
   const listEmpty = useMemo(

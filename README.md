@@ -17,6 +17,9 @@ No workspace dependencies. Use Node 24.
 
 ## Notes interface
 
+Swipe a note to the right to archive it, or to restore it from Archive. Long-press the app
+icon for New note or New checklist.
+
 The phone library uses rounded cards, a search field, All notes / Notes /
 Checklists filters, and a floating create button. Notes and Archive remain in
 the bottom navigation, alongside Settings. The view button controls grid/list
@@ -42,6 +45,13 @@ pnpm start
 ```
 
 ## Backup and restore
+
+Settings shows when the last backup was saved. Weekly auto-export is optional: pick a
+folder, and a copy is saved there when you open the app a week or more after the last
+one. The last two copies are kept.
+
+Android's own cloud backup stops at 25 MB per app, and Settings warns as your notes get
+close to it.
 
 Settings → Backup & restore → Export saves a plain JSON file. Import shows the
 record counts, then replaces the current records after saving a recovery copy,
