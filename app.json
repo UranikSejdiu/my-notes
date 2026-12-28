@@ -34,7 +34,7 @@
       [
         "./plugins/withAppShortcuts",
         {
-          "color": "#4F6B45",
+          "color": "#000000",
           "items": [
           { "id": "new-note", "label": "New note" },
           { "id": "new-checklist", "label": "New checklist" }
